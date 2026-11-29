@@ -34,7 +34,7 @@ jobs:
       - name: Package into IPA
         run: |
           mkdir -p build/Payload
-          cp -r "build/Release-iphoneos/MuseBox.app" build/Payload/
+          cp -r build/Release-iphoneos/*.app build/Payload/
           cd build
           zip -r OCS_LONG_AT.ipa Payload
           echo "Built OCS_LONG_AT.ipa successfully!"
