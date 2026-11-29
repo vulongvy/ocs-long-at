@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>OCS LONG AT - Quản Lý Profile Trình Duyệt Độc Lập</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+</head>
+<body>
+  <div class="app-container">
+    <!-- View Switcher for Desktop Testing -->
+    <div class="ui-mode-bar">
+      <span class="mode-label"><i class="fa-solid fa-shapes"></i> Chế độ xem:</span>
+      <button id="btnViewGrid" class="mode-btn active" onclick="setDashboardView('grid')">
+        <i class="fa-solid fa-table-cells"></i> Lưới MultiBox (Ảnh 1)
+      </button>
+      <button id="btnViewSmart" class="mode-btn" onclick="setDashboardView('smart')">
+        <i class="fa-solid fa-id-card"></i> Danh Thiếp Chi Tiết
+      </button>
+    </div>
+
+    <!-- Phone Simulator Shell -->
+    <div class="phone-frame">
+      <!-- iOS Status Bar -->
+      <div class="ios-status-bar">
+        <span class="time" id="currentTime">20:50</span>
+        <div class="dynamic-island"></div>
+        <div class="status-icons">
+          <i class="fa-solid fa-signal"></i>
+          <span class="network-type">5G</span>
+          <i class="fa-solid fa-wifi"></i>
+          <div class="battery"><div class="battery-level"></div></div>
+        </div>
+      </div>
+
+      <!-- MAIN APP HEADER -->
+      <header class="app-main-header">
+        <div class="brand-block">
+          <img src="logo.png" alt="OCS Logo" class="brand-logo-img">
+          <div class="brand-titles">
+            <h1>OCS LONG AT</h1>
+            <span class="brand-tagline"><i class="fa-solid fa-shield-check"></i> Trình duyệt Profile độc lập • 100% Local</span>
+          </div>
+        </div>
+        <div class="header-right-tools">
+          <button class="header-circle-btn backup-btn" onclick="openBackupAndRestoreModal()" title="Sao lưu & Phục hồi dữ liệu">
+            <i class="fa-solid fa-database"></i>
+          </button>
+          <button class="header-circle-btn" onclick="openBatchModal()" title="Tạo nhanh 10 Profile">
+            <i class="fa-solid fa-layer-group"></i>
+          </button>
+          <button class="header-circle-btn" onclick="openSettingsModal()" title="Cài đặt">
+            <i class="fa-solid fa-sliders"></i>
+          </button>
+        </div>
+      </header>
+
+      <!-- SMART METRICS ROW (KPIs PHÂN BIỆT RÕ RÀNG FB XANH / ĐỎ) -->
+      <div class="smart-metrics-row">
+        <div class="metric-card" onclick="setFilterTab('all')">
+          <span class="metric-label">Tổng Profiles</span>
+          <span class="metric-value" id="kpiTotal">24</span>
+          <div class="metric-sub"><i class="fa-solid fa-window-maximize"></i> Trình duyệt</div>
+        </div>
+        <div class="metric-card" onclick="setFilterTab('logged_in')">
+          <span class="metric-label">Đã ĐN Facebook</span>
+          <span class="metric-value green-text" id="kpiFbLoggedIn">16</span>
+          <div class="metric-sub"><span class="pulse-dot"></span> 🟢 Chấm Xanh</div>
+        </div>
+        <div class="metric-card" onclick="setFilterTab('logged_out')">
+          <span class="metric-label">Chưa ĐN Facebook</span>
+          <span class="metric-value" style="color:#dc2626;" id="kpiFbLoggedOut">8</span>
+          <div class="metric-sub"><span class="pulse-dot" style="background:#dc2626;"></span> 🔴 Chấm Đỏ</div>
+        </div>
+      </div>
+
+      <!-- PLATFORM GROUPED FAST SHORTCUTS (PHÂN NHÓM PHÍM TẮT: MUSE, FB, YTB) -->
+      <div class="platform-group-switcher">
+        <button class="platform-group-pill active" onclick="setPlatformGroup('muse', this)">
+          <i class="fa-solid fa-wave-square" style="color:#8b5cf6;"></i> Nhóm Muse AI
+        </button>
+        <button class="platform-group-pill" onclick="setPlatformGroup('fb', this)">
+          <i class="fa-brands fa-facebook" style="color:#1877f2;"></i> Nhóm Facebook
+        </button>
+        <button class="platform-group-pill" onclick="setPlatformGroup('yt', this)">
+          <i class="fa-brands fa-youtube" style="color:#ea4335;"></i> Nhóm YouTube
+        </button>
+      </div>
+
+      <!-- FILTER TABS: PHÂN BIỆT RÕ RÀNG TRẠNG THÁI FB (XANH / ĐỎ) -->
+      <div class="filter-and-search-wrap">
+        <div class="search-input-pill">
+          <i class="fa-solid fa-magnifying-glass"></i>
+          <input type="text" id="globalSearchInput" placeholder="Tìm kiếm Muse 1, FB 1, YT 1, Proxy..." oninput="handleSearch()">
+          <button class="clear-search-btn" id="btnClearSearch" onclick="clearSearch()" style="display:none;">
+            <i class="fa-solid fa-circle-xmark"></i>
+          </button>
+        </div>
+        <div class="smart-category-scroll">
+          <button class="category-chip active" id="chipTabAll" onclick="setFilterTab('all', this)">
+            Tất cả (24)
+          </button>
+          <button class="category-chip" id="chipTabLoggedIn" onclick="setFilterTab('logged_in', this)">
+            <span class="status-indicator-dot" style="background:#16a34a; box-shadow:0 0 5px #22c55e;"></span>
+            🟢 Đã ĐN FB (16)
+          </button>
+          <button class="category-chip" id="chipTabLoggedOut" onclick="setFilterTab('logged_out', this)">
+            <span class="status-indicator-dot" style="background:#dc2626; box-shadow:0 0 5px #ef4444;"></span>
+            🔴 Chưa ĐN FB (8)
+          </button>
+        </div>
+      </div>
+
+      <!-- MAIN PROFILES CONTENT AREA -->
+      <main class="main-content-scroll" id="mainScrollArea">
+        <!-- 1. MULTIBOX COMPACT GRID (Giao diện chuẩn Ảnh 1 có Chấm Xanh / Chấm Đỏ) -->
+        <div id="viewCompactGrid" class="view-panel active">
+          <div class="compact-grid" id="compactGridContainer">
+            <!-- Rendered by app.js -->
+          </div>
+        </div>
+
+        <!-- 2. SMART CARDS VIEW (Thẻ danh thiếp) -->
+        <div id="viewSmartCards" class="view-panel">
+          <div class="smart-cards-list" id="smartCardsContainer">
+            <!-- Rendered by app.js -->
+          </div>
+        </div>
+      </main>
+
+      <!-- FLOATING ACTION BUTTON (+) THÊM PROFILE CHROME -->
+      <button class="smart-fab-add" onclick="openAddModal()" title="Thêm Profile Trình Duyệt">
+        <i class="fa-solid fa-plus"></i>
+      </button>
+
+      <!-- ========================================================
+           TRÌNH DUYỆT GIAO DIỆN CHUẨN GOOGLE CHROME (ĐA TAB + PHÍM TẮT NHANH)
+           ======================================================== -->
+      <div id="smartBrowserOverlay" class="browser-overlay">
+        <div class="chrome-browser-window">
+          <!-- 1. CHROME TAB STRIP Ở TRÊN CÙNG -->
+          <div class="chrome-tab-strip" id="chromeTabStrip">
+            <!-- Rendered dynamically:
+                 [ 🌐 Muse.ai ✕ ] [ 📘 Facebook ✕ ] [ ➕ ]
+            -->
+          </div>
+
+          <!-- 2. CHROME TOOLBAR (OMNIBOX + CONTROLS) -->
+          <div class="chrome-toolbar">
+            <button class="chrome-nav-btn" onclick="historyBack()" title="Quay lại"><i class="fa-solid fa-arrow-left"></i></button>
+            <button class="chrome-nav-btn" onclick="historyForward()" title="Đi tiếp"><i class="fa-solid fa-arrow-right"></i></button>
+            <button class="chrome-nav-btn" onclick="reloadBrowserPage()" title="Tải lại trang"><i class="fa-solid fa-rotate-right"></i></button>
+
+            <!-- Chrome Address Omnibox -->
+            <div class="chrome-omnibox">
+              <i class="fa-solid fa-lock chrome-lock-icon"></i>
+              <input type="text" id="chromeOmniboxInput" onkeydown="handleBrowserKey(event)" placeholder="Tìm kiếm trên Google hoặc nhập URL">
+            </div>
+
+            <!-- Profile Badge Button -->
+            <button class="chrome-profile-btn" id="chromeProfileAvatar" onclick="toggleProfileDropdown()" title="Đổi Profile">
+              M1
+            </button>
+
+            <!-- Home Exit Button -->
+            <button class="chrome-home-btn" onclick="closeBrowser()" title="Trở về danh sách Profile">
+              <i class="fa-solid fa-house"></i>
+            </button>
+          </div>
+
+          <!-- 3. CHROME BOOKMARKS BAR: PHÍM TẮT NHANH DẪN ĐẾN MUSE, FB, YTB -->
+          <div class="chrome-bookmarks-bar">
+            <span class="chrome-bm-label"><i class="fa-solid fa-bolt"></i> Nhanh:</span>
+            <button class="chrome-bookmark-chip" onclick="navigateActiveTab('https://muse.ai')">
+              <i class="fa-solid fa-wave-square" style="color:#8b5cf6;"></i>
+              <span>Muse.ai</span>
+            </button>
+            <button class="chrome-bookmark-chip" onclick="navigateActiveTab('https://m.facebook.com')">
+              <i class="fa-brands fa-facebook" style="color:#1877f2;"></i>
+              <span>Facebook</span>
+            </button>
+            <button class="chrome-bookmark-chip" onclick="navigateActiveTab('https://m.youtube.com')">
+              <i class="fa-brands fa-youtube" style="color:#ea4335;"></i>
+              <span>YouTube</span>
+            </button>
+            <button class="chrome-bookmark-chip" onclick="toggleFbLoginCurrentProfile()" id="btnToggleFbCurrent">
+              <span class="status-indicator-dot" style="background:#16a34a;"></span>
+              <span>Đổi Trạng Thái FB</span>
+            </button>
+          </div>
+
+          <!-- 4. ACTIVE TAB WEBPAGE VIEWPORT -->
+          <div class="chrome-webpage-canvas" id="chromeWebpageCanvas">
+            <!-- Rendered by app.js: Either Live Page or Chrome New Tab Page -->
+          </div>
+        </div>
+      </div>
+
+      <!-- PROFILE SELECTOR DROPDOWN -->
+      <div id="profileDropdown" class="profile-dropdown-modal" style="display:none;">
+        <div class="dropdown-header">
+          <span>Chuyển đổi Profile Chrome</span>
+          <button onclick="toggleProfileDropdown()"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+        <div class="dropdown-search">
+          <input type="text" id="dropdownSearchInput" placeholder="Tìm Profile..." oninput="filterDropdownList()">
+        </div>
+        <div class="dropdown-list" id="dropdownListContainer"></div>
+      </div>
+
+      <!-- ADD PROFILE MODAL (CHUẨN CHROME PROFILE) -->
+      <div id="addProfileModal" class="smart-modal-sheet" style="display:none;">
+        <div class="modal-content-card">
+          <div class="modal-card-header">
+            <h3><i class="fa-solid fa-user-plus"></i> Tạo Profile Mới</h3>
+            <button onclick="closeAddModal()"><i class="fa-solid fa-xmark"></i></button>
+          </div>
+          <div class="modal-field">
+            <label>Tên Profile</label>
+            <input type="text" id="inpProfileName" placeholder="Ví dụ: Muse 25">
+          </div>
+          <div class="modal-field">
+            <label>Trạng thái Facebook ban đầu</label>
+            <select id="inpProfileFbStatus">
+              <option value="logged_out">🔴 Chưa đăng nhập FB</option>
+              <option value="logged_in">🟢 Đã đăng nhập FB</option>
+            </select>
+          </div>
+          <div class="modal-field">
+            <label>Proxy riêng (Tùy chọn - Chống trùng IP)</label>
+            <input type="text" id="inpProfileProxy" placeholder="host:port hoặc user:pass@host:port">
+          </div>
+          <button class="modal-submit-btn" onclick="submitCreateProfile()">Tạo Profile Chrome</button>
+        </div>
+      </div>
+
+      <!-- BATCH CREATE MODAL -->
+      <div id="batchCreateModal" class="smart-modal-sheet" style="display:none;">
+        <div class="modal-content-card">
+          <div class="modal-card-header">
+            <h3><i class="fa-solid fa-layer-group"></i> Tạo Hàng Loạt Profile</h3>
+            <button onclick="closeBatchModal()"><i class="fa-solid fa-xmark"></i></button>
+          </div>
+          <div class="modal-field">
+            <label>Tiền tố tên Profile</label>
+            <input type="text" id="batchPrefix" value="Muse">
+          </div>
+          <div class="modal-field">
+            <label>Số lượng cần tạo</label>
+            <input type="number" id="batchCount" value="10" min="1" max="50">
+          </div>
+          <button class="modal-submit-btn" onclick="submitBatchCreate()">Khởi Tạo Hàng Loạt</button>
+        </div>
+      </div>
+
+      <!-- SETTINGS MODAL -->
+      <div id="settingsModal" class="smart-modal-sheet" style="display:none;">
+        <div class="modal-content-card">
+          <div class="modal-card-header">
+            <h3><i class="fa-solid fa-sliders"></i> Cài Đặt OCS LONG AT</h3>
+            <button onclick="closeSettingsModal()"><i class="fa-solid fa-xmark"></i></button>
+          </div>
+          <div class="settings-list-info">
+            <div class="settings-info-row">
+              <span>Hệ thống</span>
+              <strong>Chrome Profile Architecture</strong>
+            </div>
+            <div class="settings-info-row">
+              <span>Động cơ Đa Tab</span>
+              <strong class="blue-text">WKWebsiteDataStore per Profile</strong>
+            </div>
+            <div class="settings-info-row">
+              <span>Tổng số Profile</span>
+              <strong id="settingsProfileCount">24 Profiles</strong>
+            </div>
+          </div>
+          <button class="modal-submit-btn danger-bg" onclick="resetAllProfilesToDefault()">
+            <i class="fa-solid fa-arrow-rotate-left"></i> Khôi phục 24 Profile Mặc Định
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

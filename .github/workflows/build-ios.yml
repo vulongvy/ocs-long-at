@@ -1,0 +1,47 @@
+name: Build iOS IPA (OCS LONG AT)
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build OCS LONG AT iOS IPA
+    runs-on: macos-14
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode_15.4.app
+
+      - name: Build App for iOS Device (Unsigned)
+        run: |
+          cd MuseBox-iOS
+          xcodebuild clean build \
+            -project MuseBox.xcodeproj \
+            -scheme MuseBox \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            BUILD_DIR="../build"
+
+      - name: Package into IPA
+        run: |
+          mkdir -p build/Payload
+          cp -r "build/Release-iphoneos/MuseBox.app" build/Payload/
+          cd build
+          zip -r OCS_LONG_AT.ipa Payload
+          echo "Built OCS_LONG_AT.ipa successfully!"
+
+      - name: Upload IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: OCS-LONG-AT-iOS-IPA
+          path: build/OCS_LONG_AT.ipa
+          retention-days: 14

@@ -1,0 +1,369 @@
+/* ========================================================
+   TAB STRIP & TAB CONTROLS (TRÌNH DUYỆT ĐA TAB BÊN TRONG PROFILE)
+   ======================================================== */
+.browser-tab-strip-wrap {
+  display: flex;
+  align-items: center;
+  background: #f1f5f9;
+  padding: 4px 10px;
+  gap: 6px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.tabs-scroll-container {
+  flex: 1;
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tabs-scroll-container::-webkit-scrollbar {
+  display: none;
+}
+
+.browser-tab-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  padding: 5px 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #475569;
+  cursor: pointer;
+  white-space: nowrap;
+  max-width: 140px;
+  transition: all 0.15s ease;
+}
+
+.browser-tab-item.active {
+  background: #0284c7;
+  color: #ffffff;
+  border-color: #0284c7;
+  box-shadow: 0 2px 6px rgba(2, 132, 199, 0.3);
+}
+
+.tab-icon {
+  font-size: 11px;
+}
+
+.tab-title-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tab-close-x {
+  font-size: 10px;
+  padding: 2px 4px;
+  border-radius: 50%;
+  opacity: 0.7;
+  transition: opacity 0.15s ease;
+}
+
+.tab-close-x:hover {
+  opacity: 1;
+  background: rgba(0, 0, 0, 0.15);
+}
+
+.add-tab-strip-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  color: #0284c7;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  transition: all 0.15s ease;
+  flex-shrink: 0;
+}
+
+.add-tab-strip-btn:active {
+  transform: scale(0.92);
+  background: #e0f2fe;
+}
+
+/* Speed Dial / New Tab Page */
+.new-tab-speed-dial {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 30px 20px;
+  text-align: center;
+  height: 100%;
+}
+
+.speed-dial-header {
+  margin-bottom: 24px;
+}
+
+.speed-dial-header img {
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  margin-bottom: 8px;
+}
+
+.speed-dial-header h3 {
+  font-size: 16px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.speed-dial-header p {
+  font-size: 12px;
+  color: #64748b;
+}
+
+.speed-dial-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  width: 100%;
+  max-width: 280px;
+}
+
+.speed-dial-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  padding: 12px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.03);
+  transition: all 0.15s ease;
+}
+
+.speed-dial-card:active {
+  transform: scale(0.92);
+}
+
+.speed-dial-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  color: #ffffff;
+  font-size: 18px;
+}
+
+.sd-muse { background: linear-gradient(135deg, #a855f7, #7c3aed); }
+.sd-fb { background: linear-gradient(135deg, #1877f2, #0d65d9); }
+.sd-yt { background: linear-gradient(135deg, #ef4444, #b91c1c); }
+
+.speed-dial-card span {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #334155;
+}
+
+/* Tab Counter Button on Bottom Bar */
+.dock-tab-counter-btn {
+  width: 26px;
+  height: 26px;
+  border: 2px solid #0f172a;
+  border-radius: 6px;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 800;
+  color: #0f172a;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+/* Tabs Grid Modal (Overview) */
+.tabs-grid-modal {
+  position: absolute;
+  top: 44px;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: #0f172a;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  padding: 16px;
+  animation: fadeIn 0.2s ease;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: scale(0.96); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+.tabs-grid-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: #ffffff;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #1e293b;
+}
+
+.tabs-grid-header h3 {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.close-tabs-grid-btn {
+  background: #0284c7;
+  color: #ffffff;
+  border: none;
+  padding: 6px 14px;
+  border-radius: 16px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.tabs-cards-grid {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+  padding: 14px 0;
+  overflow-y: auto;
+}
+
+.tab-overview-card {
+  background: #1e293b;
+  border: 1px solid #334155;
+  border-radius: 14px;
+  overflow: hidden;
+  height: 160px;
+  display: flex;
+  flex-direction: column;
+  cursor: pointer;
+  position: relative;
+  transition: all 0.15s ease;
+}
+
+.tab-overview-card.active {
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 2px #38bdf8;
+}
+
+.tab-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 6px 10px;
+  background: #0f172a;
+  color: #cbd5e1;
+  font-size: 11px;
+}
+
+.tab-card-preview {
+  flex: 1;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 10px;
+  text-align: center;
+  color: #64748b;
+  font-size: 11px;
+}
+
+.tabs-grid-footer {
+  padding-top: 10px;
+  display: flex;
+  justify-content: center;
+}
+
+.btn-new-tab-large {
+  background: #0284c7;
+  color: #ffffff;
+  border: none;
+  padding: 10px 24px;
+  border-radius: 20px;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ========================================================
+   RÕ RÀNG: CHẤM XANH = ĐÃ ĐĂNG NHẬP FB | CHẤM ĐỎ = CHƯA ĐĂNG NHẬP
+   ======================================================== */
+.status-pill-fb {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 12px;
+  cursor: pointer;
+  user-select: none;
+}
+
+/* ĐÃ ĐĂNG NHẬP FACEBOOK (XANH LÁ) */
+.status-pill-fb.logged-in {
+  background: #dcfce7;
+  color: #15803d;
+  border: 1px solid #86efac;
+}
+
+.status-pill-fb.logged-in .status-dot {
+  background: #16a34a;
+  box-shadow: 0 0 5px #22c55e;
+}
+
+/* CHƯA ĐĂNG NHẬP FACEBOOK (ĐỎ) */
+.status-pill-fb.logged-out {
+  background: #fee2e2;
+  color: #b91c1c;
+  border: 1px solid #fca5a5;
+}
+
+.status-pill-fb.logged-out .status-dot {
+  background: #dc2626;
+  box-shadow: 0 0 5px #ef4444;
+}
+
+/* MultiBox Grid Card Status */
+.grid-status-sub {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.grid-status-sub.green {
+  color: #16a34a;
+}
+
+.grid-status-sub.green .status-indicator-dot {
+  background: #16a34a;
+  box-shadow: 0 0 6px rgba(22, 163, 74, 0.8);
+}
+
+.grid-status-sub.red {
+  color: #dc2626;
+}
+
+.grid-status-sub.red .status-indicator-dot {
+  background: #dc2626;
+  box-shadow: 0 0 6px rgba(220, 38, 38, 0.8);
+}

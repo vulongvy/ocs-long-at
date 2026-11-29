@@ -1,0 +1,350 @@
+/* ========================================================
+   AUTHENTIC GOOGLE CHROME BROWSER INTERFACE INSIDE PROFILE
+   ======================================================== */
+.chrome-browser-window {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: #f1f3f4;
+}
+
+/* Chrome Top Bar: Tabs Strip */
+.chrome-tab-strip {
+  display: flex;
+  align-items: flex-end;
+  background: #dfe1e5;
+  padding: 6px 8px 0 8px;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.chrome-tab-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.chrome-tab {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #dadce0;
+  padding: 7px 12px;
+  border-radius: 10px 10px 0 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #5f6368;
+  cursor: pointer;
+  max-width: 150px;
+  min-width: 90px;
+  position: relative;
+  transition: all 0.15s ease;
+  user-select: none;
+}
+
+.chrome-tab.active {
+  background: #ffffff;
+  color: #202124;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+}
+
+.chrome-tab-favicon {
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+}
+
+.chrome-tab-favicon.muse { color: #8b5cf6; }
+.chrome-tab-favicon.fb { color: #1877f2; }
+.chrome-tab-favicon.yt { color: #ea4335; }
+.chrome-tab-favicon.newtab { color: #5f6368; }
+
+.chrome-tab-title {
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chrome-tab-close {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  color: #5f6368;
+  opacity: 0.6;
+  transition: all 0.15s ease;
+}
+
+.chrome-tab-close:hover {
+  background: #dadce0;
+  opacity: 1;
+}
+
+.chrome-btn-new-tab {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: #5f6368;
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  margin-bottom: 2px;
+  transition: background 0.15s ease;
+  flex-shrink: 0;
+}
+
+.chrome-btn-new-tab:hover {
+  background: #dadce0;
+}
+
+/* Chrome Toolbar: Back, Forward, Reload, Omnibox, Profile Avatar, Menu */
+.chrome-toolbar {
+  display: flex;
+  align-items: center;
+  background: #ffffff;
+  padding: 6px 10px;
+  gap: 8px;
+  border-bottom: 1px solid #dadce0;
+}
+
+.chrome-nav-btn {
+  background: none;
+  border: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  color: #5f6368;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.chrome-nav-btn:hover {
+  background: #f1f3f4;
+}
+
+.chrome-nav-btn:disabled {
+  color: #bdc1c6;
+  cursor: not-allowed;
+}
+
+/* Chrome Omnibox (Address Bar) */
+.chrome-omnibox {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  background: #f1f3f4;
+  border-radius: 20px;
+  padding: 5px 12px;
+  gap: 8px;
+  border: 1px solid transparent;
+  transition: all 0.15s ease;
+}
+
+.chrome-omnibox:focus-within {
+  background: #ffffff;
+  border-color: #1a73e8;
+  box-shadow: 0 1px 6px rgba(26, 115, 232, 0.3);
+}
+
+.chrome-lock-icon {
+  color: #5f6368;
+  font-size: 11px;
+}
+
+.chrome-omnibox input {
+  flex: 1;
+  border: none;
+  background: transparent;
+  outline: none;
+  font-size: 12.5px;
+  color: #202124;
+}
+
+.chrome-profile-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #1a73e8;
+  color: #ffffff;
+  border: none;
+  font-weight: 700;
+  font-size: 11.5px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.chrome-home-btn {
+  background: none;
+  border: none;
+  color: #1a73e8;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+
+.chrome-home-btn:hover {
+  background: #e8f0fe;
+}
+
+/* Chrome New Tab Page */
+.chrome-new-tab-page {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: #ffffff;
+  padding: 20px;
+  text-align: center;
+}
+
+.chrome-google-logo {
+  font-size: 38px;
+  font-weight: 700;
+  letter-spacing: -1px;
+  margin-bottom: 20px;
+}
+
+.chrome-g-blue { color: #4285f4; }
+.chrome-g-red { color: #ea4335; }
+.chrome-g-yellow { color: #fbbc05; }
+.chrome-g-green { color: #34a853; }
+
+.chrome-search-box-large {
+  width: 100%;
+  max-width: 330px;
+  background: #ffffff;
+  border: 1px solid #dfe1e5;
+  border-radius: 24px;
+  display: flex;
+  align-items: center;
+  padding: 10px 16px;
+  gap: 10px;
+  box-shadow: 0 1px 6px rgba(32, 33, 36, 0.1);
+  margin-bottom: 28px;
+}
+
+.chrome-search-box-large i {
+  color: #9aa0a6;
+}
+
+.chrome-search-box-large input {
+  flex: 1;
+  border: none;
+  outline: none;
+  font-size: 13px;
+}
+
+/* Speed Dial Shortcuts Grid */
+.chrome-shortcuts-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+  width: 100%;
+  max-width: 320px;
+}
+
+.chrome-shortcut-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.chrome-shortcut-card:active {
+  transform: scale(0.92);
+}
+
+.chrome-shortcut-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: #f1f3f4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  transition: all 0.15s ease;
+}
+
+.chrome-shortcut-card:hover .chrome-shortcut-icon {
+  background: #e8eaed;
+}
+
+.sc-muse { color: #8b5cf6; }
+.sc-fb { color: #1877f2; }
+.sc-yt { color: #ea4335; }
+.sc-add { color: #5f6368; }
+
+.chrome-shortcut-card span {
+  font-size: 11px;
+  color: #3c4043;
+  font-weight: 500;
+  max-width: 64px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Chrome Active Web Page Container */
+.chrome-webpage-canvas {
+  flex: 1;
+  background: #ffffff;
+  overflow-y: auto;
+  position: relative;
+}
+
+/* Facebook Status Toggle in Card */
+.fb-toggle-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 12px;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: all 0.15s ease;
+}
+
+.fb-toggle-chip.green {
+  background: #dcfce7;
+  color: #15803d;
+  border-color: #86efac;
+}
+
+.fb-toggle-chip.green .status-indicator-dot {
+  background: #16a34a;
+  box-shadow: 0 0 6px #22c55e;
+}
+
+.fb-toggle-chip.red {
+  background: #fee2e2;
+  color: #b91c1c;
+  border-color: #fca5a5;
+}
+
+.fb-toggle-chip.red .status-indicator-dot {
+  background: #dc2626;
+  box-shadow: 0 0 6px #ef4444;
+}
