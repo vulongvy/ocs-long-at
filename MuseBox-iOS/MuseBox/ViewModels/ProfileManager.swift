@@ -20,6 +20,7 @@ public class ProfileManager: ObservableObject {
     
     private let saveKey = "ocs_long_at_profiles_v2"
     private let settingsKey = "ocs_long_at_settings_v2"
+    private var dataStoreCache: [UUID: WKWebsiteDataStore] = [:]
     
     public init() {
         loadSettings()
@@ -36,7 +37,12 @@ public class ProfileManager: ObservableObject {
         if #available(iOS 17.0, *) {
             return WKWebsiteDataStore(forIdentifier: profile.id)
         } else {
-            return WKWebsiteDataStore.default()
+            if let cached = dataStoreCache[profile.id] {
+                return cached
+            }
+            let store = WKWebsiteDataStore.nonPersistent()
+            dataStoreCache[profile.id] = store
+            return store
         }
     }
     
