@@ -142,6 +142,38 @@ struct ShareSheet: UIViewControllerRepresentable {
     func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }
 
+// MARK: - Profile Detail Sheet
+public struct ProfileDetailSheet: View {
+    @ObservedObject var manager: ProfileManager
+    @State var profile: Profile
+    @Environment(\.dismiss) var dismiss
+    
+    public var body: some View {
+        NavigationView {
+            Form {
+                Section(header: Text("Tên")) {
+                    TextField("Tên", text: $profile.name)
+                }
+                Section(header: Text("Proxy")) {
+                    TextField("host:port hoặc user:pass@host:port", text: $profile.proxy)
+                }
+                Section(header: Text("Trạng thái Facebook")) {
+                    Toggle("Đã đăng nhập Facebook (Chấm xanh)", isOn: $profile.fbLoggedIn)
+                }
+            }
+            .navigationTitle(profile.name)
+            .navigationBarItems(
+                leading: Button("Đóng") { dismiss() },
+                trailing: Button("Lưu") {
+                    manager.updateProfile(profile)
+                    dismiss()
+                }
+                .font(.headline)
+            )
+        }
+    }
+}
+
 // MARK: - Add Single Profile Sheet
 public struct AddProfileSheet: View {
     @ObservedObject var manager: ProfileManager

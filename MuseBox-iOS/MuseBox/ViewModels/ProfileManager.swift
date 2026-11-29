@@ -145,6 +145,10 @@ public class ProfileManager: ObservableObject {
     
     // MARK: - Helpers & Stats
     
+    public func countForGroup(_ group: String) -> Int {
+        profiles.filter { $0.group == group }.count
+    }
+    
     public var activeCount: Int {
         profiles.filter { $0.status == .active || $0.status == .loggedIn }.count
     }
