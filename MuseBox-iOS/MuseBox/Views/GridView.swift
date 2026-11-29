@@ -40,8 +40,8 @@ public struct GridView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 10))
                             .shadow(color: .black.opacity(0.05), radius: 3)
                         
-                        Text("MultiBox")
-                            .font(.system(size: 22, weight: .bold))
+                        Text("OCS LONG AT")
+                            .font(.system(size: 20, weight: .bold))
                             .foregroundColor(.black.opacity(0.85))
                     }
                     
@@ -174,15 +174,15 @@ public struct ProfileCardView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                 
-                // Status dot
+                // Status dot (🟢 Xanh: Đã ĐN FB | 🔴 Đỏ: Chưa ĐN FB)
                 HStack(spacing: 4) {
                     Circle()
-                        .fill(profile.status == .active ? Color.green : Color.orange)
-                        .frame(width: 5, height: 5)
+                        .fill(profile.fbLoggedIn ? Color.green : Color.red)
+                        .frame(width: 6, height: 6)
                     
-                    Text("Acti")
-                        .font(.system(size: 11))
-                        .foregroundColor(.gray)
+                    Text(profile.fbLoggedIn ? "Đã ĐN" : "Chưa ĐN")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundColor(profile.fbLoggedIn ? .green : .red)
                 }
                 
                 Spacer(minLength: 4)

@@ -218,6 +218,7 @@ public class ProfileManager: ObservableObject {
                     name: "Muse \(i)",
                     group: grp,
                     status: .active,
+                    fbLoggedIn: i <= 16,
                     history: [
                         HistoryItem(title: "Khởi tạo \(grp)", url: grp == "Facebook" ? "https://m.facebook.com" : (grp == "YouTube" ? "https://m.youtube.com" : "https://muse.ai"))
                     ]

@@ -28,6 +28,7 @@ public struct Profile: Identifiable, Codable, Equatable {
     public var createdAt: Date
     public var lastActiveAt: Date?
     public var status: ProfileStatus
+    public var fbLoggedIn: Bool // 🟢 true: Đã ĐN FB | 🔴 false: Chưa ĐN FB
     
     // Dedicated, completely isolated browsing history per profile
     public var history: [HistoryItem]
@@ -52,6 +53,7 @@ public struct Profile: Identifiable, Codable, Equatable {
         lastVisitedUrl: String = "https://muse.ai",
         createdAt: Date = Date(),
         status: ProfileStatus = .active,
+        fbLoggedIn: Bool = true,
         history: [HistoryItem] = []
     ) {
         self.id = id
@@ -66,6 +68,7 @@ public struct Profile: Identifiable, Codable, Equatable {
         self.lastVisitedUrl = lastVisitedUrl
         self.createdAt = createdAt
         self.status = status
+        self.fbLoggedIn = fbLoggedIn
         self.history = history
     }
 }
