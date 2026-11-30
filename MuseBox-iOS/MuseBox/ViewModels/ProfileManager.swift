@@ -466,7 +466,7 @@ public class ProfileManager: ObservableObject {
         let cacheTypes: Set<String> = [
             WKWebsiteDataTypeDiskCache,
             WKWebsiteDataTypeMemoryCache,
-            WKWebsiteDataTypeServiceWorker,
+            WKWebsiteDataTypeServiceWorkerRegistrations,
             WKWebsiteDataTypeOfflineWebApplicationCache
         ]
         store.removeData(ofTypes: cacheTypes, modifiedSince: Date(timeIntervalSince1970: 0)) {
@@ -646,7 +646,7 @@ public class ProfileManager: ObservableObject {
 
     // MARK: - Backup & Restore (v3.1: async, includes cookies)
 
-    public enum RestoreOutcome {
+    public enum RestoreOutcome: Error {
         case success
         case needsPassword
         case wrongPassword

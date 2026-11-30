@@ -709,7 +709,7 @@ struct TabWebViewRepresentable: UIViewRepresentable {
         // v3.1 desktop mode: must be set on the configuration BEFORE the
         // WKWebView is created from it (the web view copies the config).
         if profile.desktopMode {
-            config.preferredContentMode = .desktop
+            config.defaultWebpagePreferences.preferredContentMode = .desktop
         }
 
         // Utility: dark mode via injected CSS (real WKUserScript mechanism).
