@@ -17,6 +17,7 @@
 		A10001072C00000100000001 /* ListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10001072C00000100000001 /* ListView.swift */; };
 		A10001082C00000100000001 /* BrowserView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10001082C00000100000001 /* BrowserView.swift */; };
 		A10001092C00000100000001 /* Sheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10001092C00000100000001 /* Sheets.swift */; };
+		A10001112C00000100000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B10001112C00000100000001 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -32,6 +33,7 @@
 		B10001082C00000100000001 /* BrowserView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserView.swift; sourceTree = "<group>"; };
 		B10001092C00000100000001 /* Sheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sheets.swift; sourceTree = "<group>"; };
 		B10001102C00000100000001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B10001112C00000100000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -57,6 +59,7 @@
 			isa = PBXGroup;
 			children = (
 				D10001102C00000100000001 /* App */,
+				B10001112C00000100000001 /* Assets.xcassets */,
 				D10001202C00000100000001 /* Models */,
 				D10001302C00000100000001 /* ViewModels */,
 				D10001402C00000100000001 /* Views */,
@@ -120,6 +123,7 @@
 			buildPhases = (
 				C10001012C00000100000001 /* Sources */,
 				C10001002C00000100000001 /* Frameworks */,
+				C10001022C00000100000001 /* Resources */,
 			);
 			buildRules = (
 			);
@@ -162,6 +166,17 @@
 			);
 		};
 /* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		C10001022C00000100000001 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10001112C00000100000001 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		C10001012C00000100000001 /* Sources */ = {
@@ -241,7 +256,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.0;
+				MARKETING_VERSION = 3.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.ocslongat.manager;
 				PRODUCT_NAME = "OCS LONG AT";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -262,7 +277,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.0;
+				MARKETING_VERSION = 3.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.ocslongat.manager;
 				PRODUCT_NAME = "OCS LONG AT";
 				SWIFT_EMIT_LOC_STRINGS = YES;

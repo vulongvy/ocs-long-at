@@ -8,8 +8,8 @@ public struct BackupPayload: Codable {
     public let profiles: [Profile]
     
     public init(profiles: [Profile]) {
-        self.appName = "OCS LONG AT"
-        self.version = "2.0.0"
+        self.appName = "OCS Browser"
+        self.version = "3.0.0"
         self.exportDate = Date()
         self.totalProfiles = profiles.count
         self.profiles = profiles

@@ -160,51 +160,54 @@ public struct ListView: View {
                         
                         // Folder List (Matching Image 2)
                         VStack(spacing: 10) {
+                            // v3: counts are REAL profile counts per group.
+                            // The old build hardcoded fake numbers (16/8/12/20/18...)
+                            // even when there were zero profiles.
                             FolderRow(
                                 title: "Muse AI",
-                                count: manager.countForGroup("Muse AI") > 0 ? manager.countForGroup("Muse AI") : 16,
+                                count: manager.countForGroup("Muse AI"),
                                 color: .orange,
                                 onTap: { selectedGroupForDetail = "Muse AI" }
                             )
-                            
+
                             FolderRow(
                                 title: "Facebook",
-                                count: manager.countForGroup("Facebook") > 0 ? manager.countForGroup("Facebook") : 8,
+                                count: manager.countForGroup("Facebook"),
                                 color: .blue,
                                 onTap: { selectedGroupForDetail = "Facebook" }
                             )
-                            
+
                             FolderRow(
                                 title: "YouTube",
-                                count: manager.countForGroup("YouTube") > 0 ? manager.countForGroup("YouTube") : 12,
+                                count: manager.countForGroup("YouTube"),
                                 color: .red,
                                 onTap: { selectedGroupForDetail = "YouTube" }
                             )
-                            
+
                             FolderRow(
                                 title: "Gmail",
-                                count: 20,
+                                count: manager.countForGroup("Gmail"),
                                 color: .red,
                                 onTap: { selectedGroupForDetail = "Gmail" }
                             )
-                            
+
                             FolderRow(
                                 title: "AI",
-                                count: 18,
+                                count: manager.countForGroup("AI"),
                                 color: .indigo,
                                 onTap: { selectedGroupForDetail = "AI" }
                             )
-                            
+
                             FolderRow(
                                 title: "Công cụ",
-                                count: 2,
+                                count: manager.countForGroup("Công cụ"),
                                 color: .gray,
                                 onTap: { selectedGroupForDetail = "Công cụ" }
                             )
-                            
+
                             FolderRow(
                                 title: "Mạng xã hội",
-                                count: 4,
+                                count: manager.countForGroup("Mạng xã hội"),
                                 color: .blue,
                                 onTap: { selectedGroupForDetail = "Mạng xã hội" }
                             )

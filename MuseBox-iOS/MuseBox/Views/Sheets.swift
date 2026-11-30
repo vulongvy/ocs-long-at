@@ -63,7 +63,7 @@ public struct BackupRestoreSheet: View {
     public var body: some View {
         NavigationView {
             Form {
-                Section(header: Text("1. Sao lưu dữ liệu (Backup)"), footer: Text("Xuất toàn bộ \(manager.profiles.count) profiles, lịch sử độc lập và cấu hình proxy ra file JSON để lưu trữ hoặc chuyển thiết bị.")) {
+                Section(header: Text("1. Sao lưu dữ liệu (Backup)"), footer: Text("Xuất toàn bộ \(manager.profiles.count) profiles, lịch sử, tab và cấu hình proxy ra file JSON để lưu trữ hoặc chuyển thiết bị. LƯU Ý: file backup KHÔNG chứa cookie/session — chuyển sang máy khác phải đăng nhập lại.")) {
                     Button(action: {
                         if let url = manager.exportBackup() {
                             exportFileURL = url
@@ -147,18 +147,70 @@ public struct ProfileDetailSheet: View {
     @ObservedObject var manager: ProfileManager
     @State var profile: Profile
     @Environment(\.dismiss) var dismiss
-    
+    @State private var proxyTestResult: String = ""
+    @State private var isTestingProxy: Bool = false
+
     public var body: some View {
         NavigationView {
             Form {
                 Section(header: Text("Tên")) {
                     TextField("Tên", text: $profile.name)
                 }
-                Section(header: Text("Proxy")) {
+
+                Section(
+                    header: Text("Proxy riêng của profile"),
+                    footer: Text("Proxy áp thật vào trình duyệt của profile này (WKWebsiteDataStore.proxyConfigurations, iOS 17+). Đổi proxy xong cần mở lại trình duyệt để có hiệu lực. Proxy hỏng = không lướt được, app KHÔNG tự chạy thẳng để tránh lộ IP thật.")
+                ) {
                     TextField("host:port hoặc user:pass@host:port", text: $profile.proxy)
+                        .autocapitalization(.none)
+                        .disableAutocorrection(true)
+
+                    Button(action: { runProxyTest() }) {
+                        HStack {
+                            Image(systemName: "network")
+                            Text(isTestingProxy ? "Đang kiểm tra..." : "Kiểm tra proxy (xem IP thoát)")
+                        }
+                    }
+                    .disabled(isTestingProxy)
+
+                    if !proxyTestResult.isEmpty {
+                        Text(proxyTestResult)
+                            .font(.footnote)
+                            .foregroundColor(.gray)
+                    }
                 }
-                Section(header: Text("Trạng thái Facebook")) {
-                    Toggle("Đã đăng nhập Facebook (Chấm xanh)", isOn: $profile.fbLoggedIn)
+
+                Section(
+                    header: Text("Trạng thái đăng nhập (đọc từ cookie thật)"),
+                    footer: Text("Trạng thái được đọc trực tiếp từ cookie trong kho dữ liệu riêng của profile — không còn công tắc bật tay. Riêng Muse/Muse là suy đoán theo tên cookie chứa \"session\" nên có thể không tuyệt đối.")
+                ) {
+                    if let status = manager.loginStatuses[profile.id] {
+                        loginRow(title: "Facebook", loggedIn: status.facebook)
+                        loginRow(title: "Google / Gmail", loggedIn: status.google)
+                        loginRow(title: "Claude / Muse (suy đoán)", loggedIn: status.claude)
+                    } else {
+                        Text("Chưa kiểm tra")
+                            .foregroundColor(.gray)
+                    }
+
+                    Button(action: { manager.refreshLoginStatus(for: profile) }) {
+                        HStack {
+                            Image(systemName: "arrow.clockwise")
+                            Text("Làm mới trạng thái")
+                        }
+                    }
+                }
+
+                Section(header: Text("Tiện ích của profile")) {
+                    Toggle("Chặn quảng cáo (bộ lọc WebKit)", isOn: $profile.adBlockEnabled)
+                    Toggle("Chế độ tối (chích CSS)", isOn: $profile.darkModeEnabled)
+                    TextField("User-Agent riêng (để trống = mặc định)", text: $profile.userAgent)
+                        .autocapitalization(.none)
+                        .disableAutocorrection(true)
+                }
+
+                Section(header: Text("Ghi chú")) {
+                    TextField("Ghi chú nội bộ...", text: $profile.notes)
                 }
             }
             .navigationTitle(profile.name)
@@ -166,10 +218,45 @@ public struct ProfileDetailSheet: View {
                 leading: Button("Đóng") { dismiss() },
                 trailing: Button("Lưu") {
                     manager.updateProfile(profile)
+                    manager.refreshLoginStatus(for: profile)
                     dismiss()
                 }
                 .font(.headline)
             )
+            .onAppear {
+                manager.refreshLoginStatus(for: profile)
+            }
+        }
+    }
+
+    private func loginRow(title: String, loggedIn: Bool) -> some View {
+        HStack {
+            Circle()
+                .fill(loggedIn ? Color.green : Color.red)
+                .frame(width: 8, height: 8)
+            Text(title)
+            Spacer()
+            Text(loggedIn ? "Đã đăng nhập" : "Chưa đăng nhập")
+                .foregroundColor(loggedIn ? .green : .red)
+                .font(.footnote)
+                .fontWeight(.semibold)
+        }
+    }
+
+    private func runProxyTest() {
+        // Test with the proxy currently typed in the form, even before saving.
+        isTestingProxy = true
+        proxyTestResult = ""
+        manager.testProxy(for: profile) { result in
+            isTestingProxy = false
+            switch result {
+            case .success(let ip):
+                proxyTestResult = profile.proxy.isEmpty
+                    ? "IP trực tiếp của máy (profile chưa đặt proxy): \(ip)"
+                    : "IP thoát qua proxy: \(ip)"
+            case .failure(let error):
+                proxyTestResult = "Lỗi: \(error.localizedDescription)"
+            }
         }
     }
 }
@@ -187,7 +274,7 @@ public struct AddProfileSheet: View {
     public var body: some View {
         NavigationView {
             Form {
-                Section(header: Text("Thông tin Profile OCS")) {
+                Section(header: Text("Thông tin Profile")) {
                     TextField("Tên Profile (vd: Muse \(manager.profiles.count + 1))", text: $name)
                     TextField("Nhóm (Muse AI, Facebook, YouTube...)", text: $group)
                 }
@@ -273,14 +360,14 @@ public struct SettingsSheet: View {
                     HStack {
                         Text("Thương hiệu")
                         Spacer()
-                        Text("OCS LONG AT")
+                        Text("OCS Browser")
                             .fontWeight(.bold)
                             .foregroundColor(.blue)
                     }
                     HStack {
                         Text("Phiên bản")
                         Spacer()
-                        Text("2.0.0 (Local Data)")
+                        Text("3.0.0 (Local Data)")
                             .foregroundColor(.gray)
                     }
                     HStack {
@@ -291,7 +378,7 @@ public struct SettingsSheet: View {
                     }
                 }
             }
-            .navigationTitle("Cài đặt OCS LONG AT")
+            .navigationTitle("Cài đặt OCS Browser")
             .navigationBarItems(trailing: Button("Xong") { dismiss() })
         }
     }
