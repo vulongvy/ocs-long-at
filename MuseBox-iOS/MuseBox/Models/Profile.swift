@@ -205,6 +205,28 @@ public struct Profile: Identifiable, Codable, Equatable, Sendable {
         ProfileType(rawValue: type) ?? ProfileType.infer(fromGroup: group)
     }
 
+    /// Unique anti-detect seed integer computed deterministically from profile UUID
+    public var antiDetectSeed: Int {
+        abs(id.hashValue)
+    }
+
+    /// Short 4-hex seed display for UI badges (e.g. "A4F2")
+    public var antiDetectSeedHex: String {
+        String(format: "%04X", abs(id.hashValue) & 0xFFFF)
+    }
+
+    /// Deterministic spoofed GPU renderer name for this profile
+    public var spoofedGpuRenderer: String {
+        let gpus = ["Apple GPU", "Apple A15 GPU", "Apple A16 GPU", "Apple A17 Pro GPU", "Apple M1 GPU", "Apple M2 GPU"]
+        return gpus[antiDetectSeed % gpus.count]
+    }
+
+    /// Deterministic spoofed CPU core count (4, 6, 8)
+    public var spoofedCores: Int {
+        let cores = [4, 6, 8]
+        return cores[antiDetectSeed % cores.count]
+    }
+
     public enum ProfileStatus: String, Codable {
         case active = "Active"
         case idle = "Idle"

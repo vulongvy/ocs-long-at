@@ -7,213 +7,184 @@ public struct ListView: View {
     @Binding var showingSettingsSheet: Bool
     @State private var showingSearchField: Bool = false
     @State private var selectedGroupForDetail: String? = nil
+    @State private var showAllProfilesDirectly: Bool = true
     
-    // Quick services matching screenshot 2
+    // Quick services matching browser shortcuts
     let quickServices: [(name: String, domain: String, icon: String, color: Color, url: String)] = [
-        ("Muse AI", "muse.ai", "waveform.circle.fill", .indigo, "https://muse.ai"),
-        ("Facebook", "www.facebook.com", "f.circle.fill", .blue, "https://m.facebook.com"),
-        ("YouTube", "www.youtube.com", "play.rectangle.fill", .red, "https://m.youtube.com"),
+        ("Facebook", "m.facebook.com", "f.circle.fill", .blue, "https://m.facebook.com"),
+        ("YouTube", "m.youtube.com", "play.rectangle.fill", .red, "https://m.youtube.com"),
         ("Zalo", "chat.zalo.me", "message.fill", .blue, "https://chat.zalo.me"),
-        ("Messenger", "www.messenger.com", "bubble.middle.bottom.fill", .blue, "https://www.messenger.com"),
+        ("Gmail", "mail.google.com", "envelope.fill", .red, "https://mail.google.com"),
+        ("Muse AI", "muse.ai", "waveform.circle.fill", .indigo, "https://muse.ai"),
         ("ChatGPT", "chatgpt.com", "brain.head.profile", .teal, "https://chatgpt.com")
     ]
     
     public var body: some View {
         ZStack {
-            Color(red: 0.96, green: 0.96, blue: 0.98)
-                .ignoresSafeArea()
+            LinearGradient(
+                colors: [Color(red: 0.95, green: 0.96, blue: 0.98), Color(red: 0.91, green: 0.93, blue: 0.96)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .ignoresSafeArea()
             
             VStack(spacing: 0) {
                 // Top Header Bar
                 HStack(spacing: 12) {
-                    // Settings icon (orange style)
+                    // Settings icon
                     Button(action: { showingSettingsSheet = true }) {
-                        Image(systemName: "gearshape")
-                            .font(.system(size: 20))
-                            .foregroundColor(.orange)
+                        Image(systemName: "gearshape.fill")
+                            .font(.system(size: 16))
+                            .foregroundColor(Color(red: 0.2, green: 0.2, blue: 0.25))
                             .frame(width: 36, height: 36)
-                            .background(Color.orange.opacity(0.1))
+                            .background(Color.white)
                             .clipShape(Circle())
+                            .shadow(color: .black.opacity(0.04), radius: 2)
                     }
                     
-                    Text("Go Mobile")
-                        .font(.system(size: 20, weight: .bold))
-                        .foregroundColor(.black.opacity(0.85))
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("OCS Browser")
+                            .font(.system(size: 19, weight: .bold))
+                            .foregroundColor(Color(red: 0.1, green: 0.1, blue: 0.15))
+                        Text("Chế độ danh sách quản lý")
+                            .font(.system(size: 10))
+                            .foregroundColor(.gray)
+                    }
                     
                     Spacer()
                     
                     // Action icons
-                    HStack(spacing: 16) {
+                    HStack(spacing: 12) {
                         Button(action: {
                             manager.settings.viewMode = .grid
                         }) {
-                            Image(systemName: "square.grid.2x2")
-                                .font(.system(size: 19))
-                                .foregroundColor(.orange)
-                        }
-                        
-                        Button(action: {
-                            withAnimation {
-                                showingSearchField.toggle()
+                            HStack(spacing: 4) {
+                                Image(systemName: "square.grid.2x2.fill")
+                                Text("Lưới")
+                                    .font(.system(size: 11, weight: .bold))
                             }
-                        }) {
-                            Image(systemName: "magnifyingglass")
-                                .font(.system(size: 19))
-                                .foregroundColor(.orange)
+                            .foregroundColor(.blue)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(Color.white)
+                            .clipShape(Capsule())
+                            .shadow(color: .black.opacity(0.03), radius: 2)
                         }
                         
                         Button(action: { showingAddSheet = true }) {
                             Image(systemName: "plus")
-                                .font(.system(size: 22, weight: .medium))
-                                .foregroundColor(.orange)
+                                .font(.system(size: 16, weight: .bold))
+                                .foregroundColor(.white)
+                                .frame(width: 32, height: 32)
+                                .background(LinearGradient(colors: [Color.blue, Color.cyan], startPoint: .topLeading, endPoint: .bottomTrailing))
+                                .clipShape(Circle())
                         }
                     }
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
                 
-                // Search field if opened
-                if showingSearchField {
-                    HStack {
-                        Image(systemName: "magnifyingglass")
-                            .foregroundColor(.gray)
-                        TextField("Tìm kiếm profile, website...", text: $manager.searchText)
-                            .autocapitalization(.none)
-                        if !manager.searchText.isEmpty {
-                            Button(action: { manager.searchText = "" }) {
-                                Image(systemName: "xmark.circle.fill")
-                                    .foregroundColor(.gray)
-                            }
+                // Search field
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundColor(.gray)
+                        .font(.system(size: 13))
+                    TextField("Tìm kiếm profile, proxy, ghi chú...", text: $manager.searchText)
+                        .font(.system(size: 13))
+                        .foregroundColor(Color(red: 0.08, green: 0.08, blue: 0.12))
+                        .autocapitalization(.none)
+                        .disableAutocorrection(true)
+                    if !manager.searchText.isEmpty {
+                        Button(action: { manager.searchText = "" }) {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundColor(.gray)
+                                .font(.system(size: 13))
                         }
                     }
-                    .padding(10)
-                    .background(Color.white)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 8)
                 }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(Color.white)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .padding(.horizontal, 16)
+                .padding(.bottom, 8)
                 
                 // Segmented Filter Tabs
-                HStack(spacing: 10) {
+                HStack(spacing: 8) {
                     FilterTabButton(
-                        title: "Tất cả",
+                        title: "Tất cả (\(manager.profiles.count))",
                         icon: "square.grid.2x2",
                         isSelected: manager.selectedFilterTab == .all,
                         action: { manager.selectedFilterTab = .all }
                     )
                     
                     FilterTabButton(
-                        title: "Thích",
-                        icon: "star",
+                        title: "Yêu thích",
+                        icon: "star.fill",
                         isSelected: manager.selectedFilterTab == .favorites,
                         action: { manager.selectedFilterTab = .favorites }
                     )
                     
                     FilterTabButton(
-                        title: "Ghim",
-                        icon: "pin",
+                        title: "Đã ghim",
+                        icon: "pin.fill",
                         isSelected: manager.selectedFilterTab == .pinned,
                         action: { manager.selectedFilterTab = .pinned }
                     )
                     
                     Spacer()
-                    
-                    Image(systemName: "line.3.horizontal.decrease")
-                        .foregroundColor(.orange)
-                        .font(.system(size: 18))
-                        .padding(.trailing, 4)
+
+                    Button(action: { withAnimation { showAllProfilesDirectly.toggle() } }) {
+                        Text(showAllProfilesDirectly ? "Xem Folder" : "Xem Hết")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundColor(.blue)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(Color.blue.opacity(0.1))
+                            .clipShape(Capsule())
+                    }
                 }
                 .padding(.horizontal, 16)
-                .padding(.vertical, 8)
+                .padding(.vertical, 6)
                 
                 ScrollView {
-                    VStack(spacing: 14) {
-                        // Card with Quick Bookmarks / Profiles
-                        VStack(spacing: 0) {
-                            ForEach(Array(quickServices.enumerated()), id: \.offset) { index, item in
-                                QuickServiceRow(
-                                    name: item.name,
-                                    domain: item.domain,
-                                    icon: item.icon,
-                                    color: item.color,
-                                    onTap: {
-                                        // Pick first available profile or selected profile, update target URL
-                                        if let profile = manager.profiles.first {
-                                            var updated = profile
-                                            updated.lastVisitedUrl = item.url
-                                            manager.updateProfile(updated)
-                                            activeProfileForBrowser = updated
-                                        }
+                    VStack(spacing: 12) {
+                        if showAllProfilesDirectly {
+                            // Direct Profiles List
+                            if manager.filteredProfiles.isEmpty {
+                                VStack(spacing: 8) {
+                                    Image(systemName: "person.crop.rectangle.stack")
+                                        .font(.system(size: 40))
+                                        .foregroundColor(.gray.opacity(0.5))
+                                    Text("Không tìm thấy profile nào")
+                                        .font(.system(size: 14, weight: .medium))
+                                        .foregroundColor(.gray)
+                                }
+                                .padding(.top, 40)
+                            } else {
+                                VStack(spacing: 8) {
+                                    ForEach(manager.filteredProfiles) { profile in
+                                        profileListRow(profile)
                                     }
-                                )
-                                
-                                if index < quickServices.count - 1 {
-                                    Divider()
-                                        .padding(.leading, 56)
+                                }
+                                .padding(.horizontal, 16)
+                                .padding(.bottom, 24)
+                            }
+                        } else {
+                            // Folder List View
+                            VStack(spacing: 10) {
+                                ForEach(manager.allGroups, id: \.self) { group in
+                                    FolderRow(
+                                        title: group,
+                                        count: manager.countForGroup(group),
+                                        color: .blue,
+                                        onTap: { selectedGroupForDetail = group }
+                                    )
                                 }
                             }
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, 24)
                         }
-                        .background(Color.white)
-                        .clipShape(RoundedRectangle(cornerRadius: 16))
-                        .padding(.horizontal, 16)
-                        .shadow(color: .black.opacity(0.03), radius: 4)
-                        
-                        // Folder List (Matching Image 2)
-                        VStack(spacing: 10) {
-                            // v3: counts are REAL profile counts per group.
-                            // The old build hardcoded fake numbers (16/8/12/20/18...)
-                            // even when there were zero profiles.
-                            FolderRow(
-                                title: "Muse AI",
-                                count: manager.countForGroup("Muse AI"),
-                                color: .orange,
-                                onTap: { selectedGroupForDetail = "Muse AI" }
-                            )
-
-                            FolderRow(
-                                title: "Facebook",
-                                count: manager.countForGroup("Facebook"),
-                                color: .blue,
-                                onTap: { selectedGroupForDetail = "Facebook" }
-                            )
-
-                            FolderRow(
-                                title: "YouTube",
-                                count: manager.countForGroup("YouTube"),
-                                color: .red,
-                                onTap: { selectedGroupForDetail = "YouTube" }
-                            )
-
-                            FolderRow(
-                                title: "Gmail",
-                                count: manager.countForGroup("Gmail"),
-                                color: .red,
-                                onTap: { selectedGroupForDetail = "Gmail" }
-                            )
-
-                            FolderRow(
-                                title: "AI",
-                                count: manager.countForGroup("AI"),
-                                color: .indigo,
-                                onTap: { selectedGroupForDetail = "AI" }
-                            )
-
-                            FolderRow(
-                                title: "Công cụ",
-                                count: manager.countForGroup("Công cụ"),
-                                color: .gray,
-                                onTap: { selectedGroupForDetail = "Công cụ" }
-                            )
-
-                            FolderRow(
-                                title: "Mạng xã hội",
-                                count: manager.countForGroup("Mạng xã hội"),
-                                color: .blue,
-                                onTap: { selectedGroupForDetail = "Mạng xã hội" }
-                            )
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, 24)
                     }
                     .padding(.top, 6)
                 }
@@ -230,6 +201,89 @@ public struct ListView: View {
             )
         }
     }
+
+    private func profileListRow(_ profile: Profile) -> some View {
+        HStack(spacing: 10) {
+            // Service Icon
+            ZStack {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(profile.profileType.badgeColor.opacity(0.15))
+                    .frame(width: 36, height: 36)
+                Image(systemName: profile.profileType.iconName)
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundColor(profile.profileType.badgeColor)
+            }
+
+            // Info
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(profile.name)
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundColor(Color(red: 0.1, green: 0.1, blue: 0.15))
+                    Text(profile.profileType.badgeText)
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(profile.profileType.badgeColor)
+                        .clipShape(Capsule())
+                }
+
+                HStack(spacing: 6) {
+                    // Anti-detect seed tag
+                    Text("#\(profile.antiDetectSeedHex)")
+                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                        .foregroundColor(.purple)
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 1)
+                        .background(Color.purple.opacity(0.1))
+                        .clipShape(RoundedRectangle(cornerRadius: 4))
+
+                    // Proxy or Direct
+                    Text(profile.proxy.isEmpty ? "IP Trực tiếp" : profile.proxy)
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundColor(.gray)
+                        .lineLimit(1)
+                }
+            }
+
+            Spacer()
+
+            // Action Buttons
+            HStack(spacing: 6) {
+                Button(action: {
+                    var target = profile
+                    target.lastVisitedUrl = "https://browserleaks.com/canvas"
+                    manager.updateProfile(target)
+                    activeProfileForBrowser = target
+                }) {
+                    Text("Leak")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(.purple)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 6)
+                        .background(Color.purple.opacity(0.12))
+                        .clipShape(Capsule())
+                }
+
+                Button(action: {
+                    activeProfileForBrowser = profile
+                }) {
+                    Text("Mở")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(Color.blue)
+                        .clipShape(Capsule())
+                }
+            }
+        }
+        .padding(12)
+        .background(Color.white)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .shadow(color: .black.opacity(0.03), radius: 3, x: 0, y: 1)
+    }
 }
 
 struct FolderSelection: Identifiable {
@@ -237,7 +291,6 @@ struct FolderSelection: Identifiable {
     let name: String
 }
 
-// Filter Tab Button
 struct FilterTabButton: View {
     let title: String
     let icon: String
@@ -246,62 +299,22 @@ struct FilterTabButton: View {
     
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 5) {
+            HStack(spacing: 4) {
                 Image(systemName: icon)
-                    .font(.system(size: 11))
+                    .font(.system(size: 10))
                 Text(title)
-                    .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
+                    .font(.system(size: 12, weight: isSelected ? .bold : .medium))
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .foregroundColor(isSelected ? .black : .gray)
-            .background(isSelected ? Color.black.opacity(0.08) : Color.clear)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .foregroundColor(isSelected ? .white : .black.opacity(0.75))
+            .background(isSelected ? Color.blue : Color.white)
             .clipShape(Capsule())
+            .shadow(color: .black.opacity(0.02), radius: 2)
         }
     }
 }
 
-// Quick Service Row
-struct QuickServiceRow: View {
-    let name: String
-    let domain: String
-    let icon: String
-    let color: Color
-    let onTap: () -> Void
-    
-    var body: some View {
-        Button(action: onTap) {
-            HStack(spacing: 12) {
-                Image(systemName: icon)
-                    .font(.system(size: 20))
-                    .foregroundColor(color)
-                    .frame(width: 36, height: 36)
-                    .background(color.opacity(0.12))
-                    .clipShape(Circle())
-                
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(name)
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundColor(.black.opacity(0.85))
-                    Text(domain)
-                        .font(.system(size: 12))
-                        .foregroundColor(.gray)
-                }
-                
-                Spacer()
-                
-                Image(systemName: "pin.fill")
-                    .font(.system(size: 13))
-                    .foregroundColor(.orange.opacity(0.8))
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-        }
-        .buttonStyle(PlainButtonStyle())
-    }
-}
-
-// Folder Row
 struct FolderRow: View {
     let title: String
     let count: Int
@@ -311,7 +324,7 @@ struct FolderRow: View {
     var body: some View {
         Button(action: onTap) {
             HStack(spacing: 12) {
-                Image(systemName: "folder")
+                Image(systemName: "folder.fill")
                     .font(.system(size: 20))
                     .foregroundColor(color)
                     .frame(width: 32, height: 32)
@@ -323,30 +336,25 @@ struct FolderRow: View {
                 Spacer()
                 
                 HStack(spacing: 6) {
-                    Image(systemName: "line.3.horizontal")
+                    Text("\(count) profile")
                         .font(.system(size: 12))
-                        .foregroundColor(.gray.opacity(0.7))
-                    
-                    Text("\(count)")
-                        .font(.system(size: 13))
                         .foregroundColor(.gray)
                     
                     Image(systemName: "chevron.right")
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(.gray.opacity(0.6))
+                        .foregroundColor(.gray.opacity(0.5))
                 }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 14)
             .background(Color.white)
-            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .clipShape(RoundedRectangle(cornerRadius: 14))
             .shadow(color: .black.opacity(0.02), radius: 3)
         }
         .buttonStyle(PlainButtonStyle())
     }
 }
 
-// Sheet displaying profiles inside a specific folder
 struct FolderProfilesSheet: View {
     let groupName: String
     @ObservedObject var manager: ProfileManager
@@ -361,19 +369,18 @@ struct FolderProfilesSheet: View {
         NavigationView {
             List {
                 if groupProfiles.isEmpty {
-                    Text("Chưa có profile nào trong nhóm này. Hãy bấm tạo thêm.")
+                    Text("Chưa có profile nào trong nhóm này.")
                         .foregroundColor(.gray)
                 } else {
                     ForEach(groupProfiles) { profile in
                         HStack {
-                            // v3.1: type icon + badge for the row
                             Image(systemName: profile.profileType.iconName)
                                 .font(.system(size: 16, weight: .semibold))
                                 .foregroundColor(profile.profileType.badgeColor)
                                 .frame(width: 28, height: 28)
                                 .background(profile.profileType.badgeColor.opacity(0.12))
                                 .clipShape(Circle())
-                            VStack(alignment: .leading, spacing: 4) {
+                            VStack(alignment: .leading, spacing: 3) {
                                 HStack(spacing: 6) {
                                     Text(profile.name)
                                         .font(.headline)
@@ -384,8 +391,11 @@ struct FolderProfilesSheet: View {
                                         .padding(.vertical, 1)
                                         .background(profile.profileType.badgeColor)
                                         .clipShape(Capsule())
+                                    Text("#\(profile.antiDetectSeedHex)")
+                                        .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                        .foregroundColor(.purple)
                                 }
-                                Text("Lần cuối: \(profile.lastVisitedUrl)")
+                                Text("Proxy: \(profile.proxy.isEmpty ? "Trực tiếp" : profile.proxy)")
                                     .font(.caption)
                                     .foregroundColor(.gray)
                             }

@@ -1268,6 +1268,10 @@ public struct SettingsSheet: View {
     // Full reset needs TWO confirmations; a single alert walks stage
     // 1 -> 2 (stacking two .alert modifiers on one view is unreliable).
     @State private var resetConfirmStage: Int = 0
+    @State private var isTestingServer: Bool = false
+    @State private var serverStatusMessage: String = ""
+    @State private var serverStatusOk: Bool = false
+    @State private var isSyncingServer: Bool = false
 
     public var body: some View {
         NavigationView {
@@ -1312,6 +1316,44 @@ public struct SettingsSheet: View {
                                 .foregroundColor(.gray)
                         }
                     }
+                }
+
+                Section(
+                    header: Text("Cập nhật qua Server Local (Không cần build IPA)"),
+                    footer: Text("Bật file server.bat trên máy tính cùng WiFi. Nhập IP máy tính (vd: 192.168.1.15:3000) để cập nhật giao diện Live tức thì hoặc đồng bộ dữ liệu.")
+                ) {
+                    HStack {
+                        Image(systemName: "laptopcomputer.and.iphone")
+                            .foregroundColor(.blue)
+                        TextField("IP máy tính (vd: 192.168.1.15:3000)", text: $manager.settings.localServerIP)
+                            .autocapitalization(.none)
+                            .disableAutocorrection(true)
+                            .foregroundColor(Color(red: 0.08, green: 0.08, blue: 0.12))
+                    }
+
+                    Button(action: { testServer() }) {
+                        HStack {
+                            Image(systemName: "network")
+                            Text(isTestingServer ? "Đang kết nối..." : "Kiểm tra kết nối Server")
+                        }
+                    }
+                    .disabled(isTestingServer || manager.settings.localServerIP.isEmpty)
+
+                    if !serverStatusMessage.isEmpty {
+                        Text(serverStatusMessage)
+                            .font(.footnote)
+                            .foregroundColor(serverStatusOk ? .green : .red)
+                    }
+
+                    Toggle("Chế độ Live Web từ Server", isOn: $manager.settings.useLiveServerMode)
+
+                    Button(action: { syncServer() }) {
+                        HStack {
+                            Image(systemName: "arrow.triangle.2.circlepath")
+                            Text(isSyncingServer ? "Đang đồng bộ..." : "Đồng bộ Profile từ Server")
+                        }
+                    }
+                    .disabled(isSyncingServer || manager.settings.localServerIP.isEmpty)
                 }
 
                 Section(header: Text("Thông tin ứng dụng")) {
@@ -1381,6 +1423,40 @@ public struct SettingsSheet: View {
             .onChange(of: manager.settings.viewMode) { _ in manager.persistSettings() }
             .onChange(of: manager.settings.searchEngine) { _ in manager.persistSettings() }
             .onChange(of: manager.settings.lockAppWithBiometrics) { _ in manager.persistSettings() }
+            .onChange(of: manager.settings.localServerIP) { _ in manager.persistSettings() }
+            .onChange(of: manager.settings.useLiveServerMode) { _ in manager.persistSettings() }
+        }
+    }
+
+    private func testServer() {
+        isTestingServer = true
+        serverStatusMessage = ""
+        manager.testServerConnection(ip: manager.settings.localServerIP) { result in
+            isTestingServer = false
+            switch result {
+            case .success(let msg):
+                serverStatusMessage = msg
+                serverStatusOk = true
+            case .failure(let error):
+                serverStatusMessage = "Lỗi kết nối: \(error.localizedDescription)"
+                serverStatusOk = false
+            }
+        }
+    }
+
+    private func syncServer() {
+        isSyncingServer = true
+        serverStatusMessage = ""
+        manager.syncProfilesFromServer(ip: manager.settings.localServerIP) { result in
+            isSyncingServer = false
+            switch result {
+            case .success(let count):
+                serverStatusMessage = "Đã đồng bộ thành công \(count) profile từ server máy tính!"
+                serverStatusOk = true
+            case .failure(let error):
+                serverStatusMessage = "Lỗi đồng bộ: \(error.localizedDescription)"
+                serverStatusOk = false
+            }
         }
     }
 }

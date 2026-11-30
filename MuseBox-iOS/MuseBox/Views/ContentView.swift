@@ -1,4 +1,5 @@
 import SwiftUI
+import WebKit
 
 public struct ContentView: View {
     @StateObject private var manager = ProfileManager()
@@ -22,8 +23,10 @@ public struct ContentView: View {
 
     public var body: some View {
         ZStack {
-            // Switch between MultiBox Grid (Image 1) and Go Mobile List (Image 2)
-            if manager.settings.viewMode == .grid {
+            // Live Server Mode (OTA dev without rebuild) vs Native Views
+            if manager.settings.useLiveServerMode && !manager.settings.localServerIP.isEmpty {
+                LiveServerView(manager: manager)
+            } else if manager.settings.viewMode == .grid {
                 GridView(
                     manager: manager,
                     activeProfileForBrowser: $activeProfileForBrowser,
@@ -142,5 +145,97 @@ public struct ContentView: View {
             return
         }
         activeProfileForBrowser = profile
+    }
+}
+
+// MARK: - Live Server View (OTA dev without IPA rebuild)
+struct LiveServerView: View {
+    @ObservedObject var manager: ProfileManager
+    @State private var reloadToken: Int = 0
+
+    var body: some View {
+        VStack(spacing: 0) {
+            // Live Server Controls Bar
+            HStack(spacing: 10) {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(Color.green)
+                        .frame(width: 8, height: 8)
+                    Text("LIVE: \(manager.settings.localServerIP)")
+                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                        .foregroundColor(.black.opacity(0.85))
+                        .lineLimit(1)
+                }
+
+                Spacer()
+
+                Button(action: { reloadToken += 1 }) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "arrow.clockwise")
+                        Text("Tải lại")
+                    }
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Color.blue)
+                    .clipShape(Capsule())
+                }
+
+                Button(action: {
+                    manager.settings.useLiveServerMode = false
+                    manager.persistSettings()
+                }) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "iphone")
+                        Text("Về Native")
+                    }
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundColor(.black.opacity(0.75))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Color.black.opacity(0.08))
+                    .clipShape(Capsule())
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(Color.white)
+            .shadow(color: .black.opacity(0.04), radius: 2)
+
+            // Webview
+            LiveServerWebView(url: manager.formatServerUrl(manager.settings.localServerIP), reloadToken: reloadToken)
+        }
+    }
+}
+
+struct LiveServerWebView: UIViewRepresentable {
+    let url: String
+    let reloadToken: Int
+
+    func makeUIView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        let webView = WKWebView(frame: .zero, configuration: config)
+        if let targetUrl = URL(string: url) {
+            webView.load(URLRequest(url: targetUrl))
+        }
+        return webView
+    }
+
+    func updateUIView(_ uiView: WKWebView, context: Context) {
+        if context.coordinator.lastReloadToken != reloadToken {
+            context.coordinator.lastReloadToken = reloadToken
+            if let targetUrl = URL(string: url) {
+                uiView.load(URLRequest(url: targetUrl))
+            }
+        }
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    class Coordinator {
+        var lastReloadToken: Int = 0
     }
 }

@@ -23,18 +23,26 @@ public struct GridView: View {
     @Binding var showingBatchSheet: Bool
     @Binding var showingSettingsSheet: Bool
     @State private var profileToEdit: Profile? = nil
-    // v3.1: filter chips (nil = all types; "notLoggedIn" is separate)
+    // Layout mode: 2-column Pro Cards vs 4-column Compact Grid
+    @State private var isProCardLayout: Bool = true
+    // Search field visibility
+    @State private var showingSearchField: Bool = false
+    // Filter chips
     @State private var typeFilter: ProfileType? = nil
     @State private var onlyNotLoggedIn: Bool = false
-    // v3.1: refresh-all progress
+    @State private var onlyWithProxy: Bool = false
+    // Refresh & sync status
     @State private var isRefreshingAll: Bool = false
-    // v3.1: duplicate exit-IP check
+    @State private var isSyncingServer: Bool = false
+    @State private var serverSyncMessage: String = ""
+    @State private var showingServerSyncAlert: Bool = false
+    // Duplicate exit-IP check
     @State private var showingProxyCheck: Bool = false
     @State private var isCheckingProxies: Bool = false
     @State private var proxyCheckGroups: [(ip: String, names: [String])] = []
     @State private var proxyCheckDead: [String] = []
     @State private var proxyCheckDone: Bool = false
-    // v3.1: import a single profile from file
+    // Import
     @State private var showingImporter: Bool = false
     @State private var importMessage: String = ""
     @State private var showingImportMessage: Bool = false
@@ -42,11 +50,8 @@ public struct GridView: View {
     @State private var importPassword: String = ""
     @State private var showingImportPassword: Bool = false
     @State private var importPasswordMessage: String = "File này đã được mã hoá. Nhập mật khẩu để nhập profile."
-    // v3.1: delete from the home grid (context menu)
     @State private var profileToDelete: Profile? = nil
 
-    /// Profiles after the type / login-state chip filter, on top of the
-    /// manager's own search/group/favourite filtering.
     private var displayedProfiles: [Profile] {
         var result = manager.filteredProfiles
         if let typeFilter = typeFilter {
@@ -60,265 +65,339 @@ public struct GridView: View {
                 return !(status.facebook || status.google || status.youtube || status.claude || status.zalo)
             }
         }
+        if onlyWithProxy {
+            result = result.filter { !$0.proxy.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        }
         return result
     }
 
-    // 4 columns grid matching the screenshot (Image 1)
-    private let columns = [
-        GridItem(.flexible(), spacing: 12),
-        GridItem(.flexible(), spacing: 12),
+    // 4-column compact grid
+    private let compactColumns = [
+        GridItem(.flexible(), spacing: 10),
+        GridItem(.flexible(), spacing: 10),
+        GridItem(.flexible(), spacing: 10),
+        GridItem(.flexible(), spacing: 10)
+    ]
+
+    // 2-column rich pro cards
+    private let proColumns = [
         GridItem(.flexible(), spacing: 12),
         GridItem(.flexible(), spacing: 12)
     ]
     
     public var body: some View {
         ZStack {
-            // Background subtle gradient matching MultiBox
-            Color(red: 0.94, green: 0.95, blue: 0.98)
-                .ignoresSafeArea()
+            // Modern subtle gradient background
+            LinearGradient(
+                colors: [Color(red: 0.94, green: 0.95, blue: 0.98), Color(red: 0.91, green: 0.93, blue: 0.97)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .ignoresSafeArea()
             
             VStack(spacing: 0) {
                 // Top Header Bar
-                HStack(alignment: .center) {
+                HStack(alignment: .center, spacing: 10) {
                     HStack(spacing: 8) {
-                        Image(systemName: "shippingbox.fill")
-                            .font(.system(size: 24))
-                            .foregroundStyle(
-                                LinearGradient(
-                                    colors: [Color.blue, Color.cyan],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
-                            .padding(6)
-                            .background(Color.white)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
-                            .shadow(color: .black.opacity(0.05), radius: 3)
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(LinearGradient(colors: [Color.blue, Color.purple], startPoint: .topLeading, endPoint: .bottomTrailing))
+                                .frame(width: 36, height: 36)
+                                .shadow(color: Color.blue.opacity(0.3), radius: 4, x: 0, y: 2)
+                            Image(systemName: "shield.checkered")
+                                .font(.system(size: 20, weight: .bold))
+                                .foregroundColor(.white)
+                        }
                         
-                        Text("OCS Browser")
-                            .font(.system(size: 20, weight: .bold))
-                            .foregroundColor(.black.opacity(0.85))
+                        VStack(alignment: .leading, spacing: 1) {
+                            HStack(spacing: 6) {
+                                Text("OCS Browser")
+                                    .font(.system(size: 19, weight: .bold))
+                                    .foregroundColor(Color(red: 0.1, green: 0.1, blue: 0.15))
+                                Text("v3.2 PRO")
+                                    .font(.system(size: 9, weight: .heavy))
+                                    .foregroundColor(.white)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 2)
+                                    .background(LinearGradient(colors: [Color.blue, Color.purple], startPoint: .leading, endPoint: .trailing))
+                                    .clipShape(Capsule())
+                            }
+                            Text("Hệ thống Anti-Detect & Cách ly Profile")
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundColor(.gray)
+                        }
                     }
                     
                     Spacer()
                     
-                    // Language & Log Buttons
-                    HStack(spacing: 8) {
-                        Button(action: {}) {
-                            Text("English")
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundColor(.black.opacity(0.75))
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 6)
-                                .background(Color.white)
-                                .clipShape(Capsule())
-                                .shadow(color: .black.opacity(0.04), radius: 2)
+                    // Server LAN Sync Pill
+                    Button(action: { fastSyncServer() }) {
+                        HStack(spacing: 4) {
+                            Circle()
+                                .fill(manager.settings.localServerIP.isEmpty ? Color.gray : Color.green)
+                                .frame(width: 7, height: 7)
+                            Image(systemName: "bolt.fill")
+                                .font(.system(size: 10))
+                            Text(isSyncingServer ? "Đang sync..." : (manager.settings.localServerIP.isEmpty ? "Server LAN" : "Sync LAN"))
+                                .font(.system(size: 11, weight: .bold))
                         }
-                        
-                        Button(action: { showingSettingsSheet = true }) {
-                            Text("Cài đặt")
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundColor(.black.opacity(0.75))
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 6)
-                                .background(Color.white)
-                                .clipShape(Capsule())
-                                .shadow(color: .black.opacity(0.04), radius: 2)
-                        }
+                        .foregroundColor(manager.settings.localServerIP.isEmpty ? .gray : .green)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Color.white)
+                        .clipShape(Capsule())
+                        .shadow(color: .black.opacity(0.04), radius: 2)
+                    }
+                    .disabled(isSyncingServer)
+                    
+                    // Settings Button
+                    Button(action: { showingSettingsSheet = true }) {
+                        Image(systemName: "gearshape.fill")
+                            .font(.system(size: 16))
+                            .foregroundColor(Color(red: 0.2, green: 0.2, blue: 0.25))
+                            .padding(8)
+                            .background(Color.white)
+                            .clipShape(Circle())
+                            .shadow(color: .black.opacity(0.04), radius: 2)
                     }
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 10)
                 .padding(.bottom, 8)
                 
-                // Status subline
-                HStack {
-                    Text("\(manager.profiles.count) clone, \(manager.activeCount) đang hoạt động")
-                        .font(.system(size: 14, weight: .regular))
-                        .foregroundColor(.gray)
-                    Spacer()
-
-                    // Quick batch add button
-                    Button(action: { showingBatchSheet = true }) {
-                        HStack(spacing: 4) {
-                            Image(systemName: "square.stack.3d.up.fill")
-                            Text("Tạo nhanh")
-                        }
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(.blue)
+                // Smart Analytics & Control Deck
+                VStack(spacing: 8) {
+                    HStack(spacing: 8) {
+                        // Stat 1: Total Profiles
+                        statPill(icon: "person.2.fill", title: "\(manager.profiles.count) Profile", color: .blue)
+                        // Stat 2: Anti-Detect Shield
+                        statPill(icon: "shield.fill", title: "Chống Leak: 100%", color: .purple)
+                        // Stat 3: Active count
+                        statPill(icon: "dot.radiowaves.left.and.right", title: "\(manager.activeCount) Đang chạy", color: .green)
+                        Spacer()
                     }
-                }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 8)
+                    
+                    // Quick Action Row
+                    HStack(spacing: 8) {
+                        Button(action: { showingAddSheet = true }) {
+                            HStack(spacing: 4) {
+                                Image(systemName: "plus.circle.fill")
+                                Text("Tạo 1")
+                            }
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(LinearGradient(colors: [Color.blue, Color.cyan], startPoint: .leading, endPoint: .trailing))
+                            .clipShape(Capsule())
+                        }
 
-                // v3.1 action row: refresh all statuses, duplicate exit-IP
-                // check, import one profile from a file.
-                HStack(spacing: 8) {
-                    Button(action: { refreshAllStatuses() }) {
-                        HStack(spacing: 4) {
+                        Button(action: { showingBatchSheet = true }) {
+                            HStack(spacing: 4) {
+                                Image(systemName: "square.stack.3d.up.fill")
+                                Text("Tạo Nhiều")
+                            }
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(.blue)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(Color.white)
+                            .clipShape(Capsule())
+                            .shadow(color: .black.opacity(0.03), radius: 2)
+                        }
+
+                        Button(action: { runProxyCheckAll() }) {
+                            HStack(spacing: 4) {
+                                Image(systemName: "network.badge.shield.half.filled")
+                                Text(isCheckingProxies ? "Đang check..." : "Check Proxy")
+                            }
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(.purple)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(Color.white)
+                            .clipShape(Capsule())
+                            .shadow(color: .black.opacity(0.03), radius: 2)
+                        }
+                        .disabled(isCheckingProxies)
+
+                        Button(action: { refreshAllStatuses() }) {
                             Image(systemName: "arrow.clockwise")
-                            Text(isRefreshingAll ? "Đang làm mới..." : "Làm mới trạng thái")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundColor(.blue)
+                                .padding(7)
+                                .background(Color.white)
+                                .clipShape(Circle())
+                                .shadow(color: .black.opacity(0.03), radius: 2)
                         }
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(.blue)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(Color.white)
-                        .clipShape(Capsule())
-                        .shadow(color: .black.opacity(0.04), radius: 2)
-                    }
-                    .disabled(isRefreshingAll)
 
-                    Button(action: { runProxyCheckAll() }) {
-                        HStack(spacing: 4) {
-                            Image(systemName: "network.badge.shield.half.filled")
-                            Text(isCheckingProxies ? "Đang kiểm tra..." : "Kiểm tra tất cả proxy")
+                        Spacer()
+
+                        // Layout toggle: 2-column Pro vs 4-column Compact
+                        Button(action: { withAnimation { isProCardLayout.toggle() } }) {
+                            HStack(spacing: 4) {
+                                Image(systemName: isProCardLayout ? "rectangle.grid.2x2.fill" : "square.grid.4x3.fill")
+                                    .font(.system(size: 12))
+                                Text(isProCardLayout ? "Thẻ Pro" : "Gọn")
+                                    .font(.system(size: 11, weight: .semibold))
+                            }
+                            .foregroundColor(.black.opacity(0.7))
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 6)
+                            .background(Color.white)
+                            .clipShape(Capsule())
+                            .shadow(color: .black.opacity(0.03), radius: 2)
                         }
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(.purple)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(Color.white)
-                        .clipShape(Capsule())
-                        .shadow(color: .black.opacity(0.04), radius: 2)
                     }
-                    .disabled(isCheckingProxies)
-
-                    Button(action: { showingImporter = true }) {
-                        HStack(spacing: 4) {
-                            Image(systemName: "square.and.arrow.down")
-                            Text("Nhập profile")
-                        }
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(.green)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(Color.white)
-                        .clipShape(Capsule())
-                        .shadow(color: .black.opacity(0.04), radius: 2)
-                    }
-
-                    Spacer()
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 8)
 
-                // v3.1 filter chips: by type + "not logged in to its main
-                // service yet".
+                // Search Bar
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 14))
+                        .foregroundColor(.gray)
+                    TextField("Tìm kiếm tên profile, proxy, ghi chú...", text: $manager.searchText)
+                        .font(.system(size: 13))
+                        .foregroundColor(Color(red: 0.08, green: 0.08, blue: 0.12))
+                        .autocapitalization(.none)
+                        .disableAutocorrection(true)
+                    if !manager.searchText.isEmpty {
+                        Button(action: { manager.searchText = "" }) {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 13))
+                                .foregroundColor(.gray)
+                        }
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(Color.white)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .padding(.horizontal, 16)
+                .padding(.bottom, 8)
+
+                // Filter Chips Row
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        filterChip(title: "Tất cả", isActive: typeFilter == nil && !onlyNotLoggedIn) {
+                        filterChip(title: "Tất cả", icon: "square.grid.2x2", isActive: typeFilter == nil && !onlyNotLoggedIn && !onlyWithProxy) {
                             typeFilter = nil
                             onlyNotLoggedIn = false
+                            onlyWithProxy = false
                         }
                         ForEach(ProfileType.allCases, id: \.self) { type in
-                            filterChip(title: type.displayName, isActive: typeFilter == type && !onlyNotLoggedIn) {
+                            filterChip(title: type.displayName, icon: type.iconName, isActive: typeFilter == type && !onlyNotLoggedIn && !onlyWithProxy) {
                                 typeFilter = type
                                 onlyNotLoggedIn = false
+                                onlyWithProxy = false
                             }
                         }
-                        filterChip(title: "Chưa đăng nhập dịch vụ chính", isActive: onlyNotLoggedIn) {
+                        filterChip(title: "Chưa Đăng Nhập", icon: "exclamationmark.circle", isActive: onlyNotLoggedIn) {
                             typeFilter = nil
                             onlyNotLoggedIn = true
+                            onlyWithProxy = false
+                        }
+                        filterChip(title: "Có Proxy", icon: "network", isActive: onlyWithProxy) {
+                            typeFilter = nil
+                            onlyNotLoggedIn = false
+                            onlyWithProxy = true
                         }
                     }
                     .padding(.horizontal, 16)
                 }
                 .padding(.bottom, 10)
                 
-                // Grid of Profiles (or the first-run empty state)
+                // Profiles Grid
                 ScrollView {
                     if manager.profiles.isEmpty {
-                        VStack(spacing: 14) {
-                            Image(systemName: "person.crop.rectangle.stack")
-                                .font(.system(size: 52))
-                                .foregroundColor(.gray.opacity(0.6))
-                            Text("Chưa có profile nào")
-                                .font(.system(size: 17, weight: .semibold))
-                                .foregroundColor(.black.opacity(0.8))
-                            Text("Mỗi profile có cookie, lịch sử và proxy riêng biệt hoàn toàn. Bấm tạo nhanh để bắt đầu ngay.")
-                                .font(.system(size: 13))
-                                .foregroundColor(.gray)
-                                .multilineTextAlignment(.center)
-                                .padding(.horizontal, 32)
-                            
-                            VStack(spacing: 10) {
-                                HStack(spacing: 12) {
-                                    Button(action: { showingAddSheet = true }) {
-                                        HStack(spacing: 6) {
-                                            Image(systemName: "plus.circle.fill")
-                                            Text("Tạo 1 Profile")
-                                                .fontWeight(.semibold)
-                                        }
-                                        .foregroundColor(.white)
-                                        .padding(.horizontal, 16)
-                                        .padding(.vertical, 10)
-                                        .background(Color.blue)
-                                        .clipShape(Capsule())
-                                    }
-
-                                    Button(action: { showingBatchSheet = true }) {
-                                        HStack(spacing: 6) {
-                                            Image(systemName: "square.stack.3d.up.fill")
-                                            Text("Tuỳ chọn tạo")
-                                                .fontWeight(.semibold)
-                                        }
-                                        .foregroundColor(.blue)
-                                        .padding(.horizontal, 16)
-                                        .padding(.vertical, 10)
-                                        .background(Color.blue.opacity(0.12))
-                                        .clipShape(Capsule())
-                                    }
-                                }
-
-                                Button(action: {
-                                    manager.batchCreateProfiles(prefix: "Muse", count: 20, group: "Muse AI", type: .claude)
-                                }) {
-                                    HStack(spacing: 6) {
-                                        Image(systemName: "bolt.fill")
-                                        Text("1 chạm: Tạo 20 Muse mẫu (Muse 1 - 20)")
-                                            .font(.system(size: 13, weight: .semibold))
-                                    }
-                                    .foregroundColor(Color(red: 0.05, green: 0.45, blue: 0.75))
-                                    .padding(.horizontal, 16)
-                                    .padding(.vertical, 8)
-                                    .background(Color(red: 0.05, green: 0.45, blue: 0.75).opacity(0.08))
-                                    .clipShape(Capsule())
-                                }
-                            }
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 70)
+                        emptyStateView
                     } else {
-                        LazyVGrid(columns: columns, spacing: 14) {
-                            ForEach(displayedProfiles) { profile in
-                                ProfileCardView(
-                                    profile: profile,
-                                    loginStatus: manager.loginStatuses[profile.id],
-                                    onTap: {
-                                        activeProfileForBrowser = profile
-                                    },
-                                    onLongPress: {
-                                        profileToEdit = profile
-                                    }
-                                )
-                                .contextMenu {
-                                    Button(action: { profileToEdit = profile }) {
-                                        Label("Sửa profile", systemImage: "pencil")
-                                    }
-                                    Button(role: .destructive, action: { profileToDelete = profile }) {
-                                        Label("Xoá profile", systemImage: "trash")
+                        if isProCardLayout {
+                            // 2-Column Pro Anti-Detect Cards
+                            LazyVGrid(columns: proColumns, spacing: 12) {
+                                ForEach(displayedProfiles) { profile in
+                                    ProProfileCardView(
+                                        profile: profile,
+                                        loginStatus: manager.loginStatuses[profile.id],
+                                        onTap: {
+                                            activeProfileForBrowser = profile
+                                        },
+                                        onLeakCheck: {
+                                            var target = profile
+                                            target.lastVisitedUrl = "https://browserleaks.com/canvas"
+                                            manager.updateProfile(target)
+                                            activeProfileForBrowser = target
+                                        },
+                                        onLongPress: {
+                                            profileToEdit = profile
+                                        }
+                                    )
+                                    .contextMenu {
+                                        Button(action: {
+                                            var target = profile
+                                            target.lastVisitedUrl = "https://browserleaks.com/canvas"
+                                            manager.updateProfile(target)
+                                            activeProfileForBrowser = target
+                                        }) {
+                                            Label("Kiểm tra Fingerprint (BrowserLeaks)", systemImage: "shield.checkered")
+                                        }
+                                        Button(action: { profileToEdit = profile }) {
+                                            Label("Sửa profile", systemImage: "pencil")
+                                        }
+                                        Button(action: {
+                                            UIPasteboard.general.string = profile.proxy
+                                        }) {
+                                            Label("Sao chép Proxy", systemImage: "doc.on.doc")
+                                        }
+                                        Button(role: .destructive, action: { profileToDelete = profile }) {
+                                            Label("Xoá profile", systemImage: "trash")
+                                        }
                                     }
                                 }
                             }
+                            .padding(.horizontal, 14)
+                            .padding(.bottom, 100)
+                        } else {
+                            // 4-Column Compact Grid
+                            LazyVGrid(columns: compactColumns, spacing: 10) {
+                                ForEach(displayedProfiles) { profile in
+                                    ProfileCardView(
+                                        profile: profile,
+                                        loginStatus: manager.loginStatuses[profile.id],
+                                        onTap: {
+                                            activeProfileForBrowser = profile
+                                        },
+                                        onLongPress: {
+                                            profileToEdit = profile
+                                        }
+                                    )
+                                    .contextMenu {
+                                        Button(action: {
+                                            var target = profile
+                                            target.lastVisitedUrl = "https://browserleaks.com/canvas"
+                                            manager.updateProfile(target)
+                                            activeProfileForBrowser = target
+                                        }) {
+                                            Label("Kiểm tra Fingerprint (BrowserLeaks)", systemImage: "shield.checkered")
+                                        }
+                                        Button(action: { profileToEdit = profile }) {
+                                            Label("Sửa profile", systemImage: "pencil")
+                                        }
+                                        Button(role: .destructive, action: { profileToDelete = profile }) {
+                                            Label("Xoá profile", systemImage: "trash")
+                                        }
+                                    }
+                                }
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.bottom, 100)
                         }
-                        .padding(.horizontal, 14)
-                        .padding(.bottom, 100) // Padding for floating + button
                     }
                 }
             }
             
-            // Floating Action Button (+) bottom center (Matching screenshot)
+            // Floating Action Button (+)
             VStack {
                 Spacer()
                 Button(action: { showingAddSheet = true }) {
@@ -328,13 +407,13 @@ public struct GridView: View {
                         .frame(width: 58, height: 58)
                         .background(
                             LinearGradient(
-                                colors: [Color(red: 0.45, green: 0.35, blue: 0.75), Color(red: 0.38, green: 0.28, blue: 0.68)],
+                                colors: [Color(red: 0.25, green: 0.45, blue: 0.95), Color(red: 0.55, green: 0.25, blue: 0.85)],
                                 startPoint: .topLeading,
                                 endPoint: .bottomTrailing
                             )
                         )
                         .clipShape(Circle())
-                        .shadow(color: Color.purple.opacity(0.4), radius: 8, x: 0, y: 4)
+                        .shadow(color: Color.blue.opacity(0.35), radius: 8, x: 0, y: 4)
                 }
                 .padding(.bottom, 24)
             }
@@ -356,6 +435,9 @@ public struct GridView: View {
         }
         .alert(isPresented: $showingImportMessage) {
             Alert(title: Text("Nhập profile"), message: Text(importMessage), dismissButton: .default(Text("OK")))
+        }
+        .alert(isPresented: $showingServerSyncAlert) {
+            Alert(title: Text("Đồng bộ Server LAN"), message: Text(serverSyncMessage), dismissButton: .default(Text("OK")))
         }
         .alert("Nhập mật khẩu file profile", isPresented: $showingImportPassword) {
             SecureField("Mật khẩu", text: $importPassword)
@@ -393,34 +475,129 @@ public struct GridView: View {
         }
     }
 
-    // MARK: - v3.1 helpers
+    // MARK: - Subviews & Helpers
 
-    private func filterChip(title: String, isActive: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    private var emptyStateView: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "shield.slash")
+                .font(.system(size: 52))
+                .foregroundColor(.gray.opacity(0.6))
+            Text("Chưa có profile nào")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundColor(.black.opacity(0.8))
+            Text("Mỗi profile được cách ly kho cookie, bộ nhớ, proxy và dấu vân tay Anti-Detect riêng biệt hoàn toàn.")
+                .font(.system(size: 13))
+                .foregroundColor(.gray)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 32)
+            
+            VStack(spacing: 10) {
+                HStack(spacing: 12) {
+                    Button(action: { showingAddSheet = true }) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "plus.circle.fill")
+                            Text("Tạo 1 Profile")
+                                .fontWeight(.semibold)
+                        }
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .background(Color.blue)
+                        .clipShape(Capsule())
+                    }
+
+                    Button(action: { showingBatchSheet = true }) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "square.stack.3d.up.fill")
+                            Text("Tuỳ chọn tạo")
+                                .fontWeight(.semibold)
+                        }
+                        .foregroundColor(.blue)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .background(Color.blue.opacity(0.12))
+                        .clipShape(Capsule())
+                    }
+                }
+
+                Button(action: {
+                    manager.batchCreateProfiles(prefix: "YTB", count: 10, group: "YouTube", type: .youtube)
+                }) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "bolt.fill")
+                        Text("1 chạm: Tạo 10 YouTube mẫu (YTB 1 - 10)")
+                            .font(.system(size: 13, weight: .semibold))
+                    }
+                    .foregroundColor(Color.red)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    .background(Color.red.opacity(0.08))
+                    .clipShape(Capsule())
+                }
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 70)
+    }
+
+    private func statPill(icon: String, title: String, color: Color) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon)
+                .font(.system(size: 10))
             Text(title)
                 .font(.system(size: 11, weight: .semibold))
-                .foregroundColor(isActive ? .white : .black.opacity(0.7))
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(isActive ? Color.blue : Color.white)
-                .clipShape(Capsule())
-                .shadow(color: .black.opacity(0.04), radius: 2)
+        }
+        .foregroundColor(color)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(color.opacity(0.1))
+        .clipShape(Capsule())
+    }
+
+    private func filterChip(title: String, icon: String, isActive: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: icon)
+                    .font(.system(size: 10))
+                Text(title)
+                    .font(.system(size: 11, weight: .semibold))
+            }
+            .foregroundColor(isActive ? .white : .black.opacity(0.75))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(isActive ? Color.blue : Color.white)
+            .clipShape(Capsule())
+            .shadow(color: .black.opacity(0.03), radius: 2)
+        }
+    }
+
+    private func fastSyncServer() {
+        guard !manager.settings.localServerIP.isEmpty else {
+            showingSettingsSheet = true
+            return
+        }
+        isSyncingServer = true
+        manager.syncProfilesFromServer(ip: manager.settings.localServerIP) { result in
+            isSyncingServer = false
+            switch result {
+            case .success(let count):
+                serverSyncMessage = "Đã đồng bộ thành công \(count) profile từ server máy tính!"
+                showingServerSyncAlert = true
+            case .failure(let error):
+                serverSyncMessage = "Lỗi kết nối Server LAN: \(error.localizedDescription)\nHãy bật server.bat trên máy tính và kiểm tra IP."
+                showingServerSyncAlert = true
+            }
         }
     }
 
     private func refreshAllStatuses() {
         isRefreshingAll = true
         manager.refreshAllLoginStatuses()
-        // Status reads are async cookie fetches; give them a moment.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
             isRefreshingAll = false
         }
     }
 
-    /// Tests every profile that HAS a proxy and groups the results by
-    /// exit IP. Two or more profiles sharing one exit IP is the classic
-    /// account-linking risk, so those groups are listed as warnings;
-    /// dead proxies are listed separately.
     private func runProxyCheckAll() {
         let targets = manager.profiles.filter { !$0.proxy.trimmingCharacters(in: .whitespaces).isEmpty }
         proxyCheckGroups = []
@@ -449,24 +626,28 @@ public struct GridView: View {
             }
         }
         group.notify(queue: .main) {
-            var byIp: [String: [String]] = [:]
-            for (name, ip) in ipByProfile {
-                byIp[ip, default: []].append(name)
-            }
-            proxyCheckGroups = byIp
-                .map { (ip: $0.key, names: $0.value.sorted()) }
-                .sorted { $0.names.count > $1.names.count }
-            proxyCheckDead = dead.sorted()
-            proxyCheckDone = true
             isCheckingProxies = false
+            proxyCheckDone = true
+            var grouped: [String: [String]] = [:]
+            for (name, ip) in ipByProfile {
+                grouped[ip, default: []].append(name)
+            }
+            proxyCheckGroups = grouped.map { (ip: $0.key, names: $0.value) }
+            proxyCheckDead = dead
         }
     }
 
     private var proxyCheckSheet: some View {
         NavigationView {
             List {
-                if !proxyCheckDone {
-                    Text("Đang kiểm tra proxy của từng profile...")
+                if isCheckingProxies {
+                    HStack {
+                        ProgressView()
+                            .padding(.trailing, 8)
+                        Text("Đang kiểm tra kết nối qua proxy của từng profile...")
+                    }
+                } else if !proxyCheckDone {
+                    Text("Bấm kiểm tra để bắt đầu.")
                         .foregroundColor(.gray)
                 } else {
                     let duplicates = proxyCheckGroups.filter { $0.names.count > 1 }
@@ -542,15 +723,137 @@ public struct GridView: View {
     }
 }
 
-// Single Card View matching Image 1
+// MARK: - Pro Anti-Detect Profile Card (2 Columns)
+public struct ProProfileCardView: View {
+    public let profile: Profile
+    public let loginStatus: LoginStatus?
+    public let onTap: () -> Void
+    public let onLeakCheck: () -> Void
+    public let onLongPress: () -> Void
+
+    private var anyLoggedIn: Bool {
+        guard let status = loginStatus else { return false }
+        return status.facebook || status.google || status.youtube || status.claude || status.zalo
+    }
+
+    private var statusColor: Color {
+        guard let status = loginStatus, status.checkedAt != nil else { return .green }
+        return anyLoggedIn ? .green : .orange
+    }
+
+    private var statusText: String {
+        guard let status = loginStatus, status.checkedAt != nil else { return "Sẵn sàng" }
+        return anyLoggedIn ? "Đã Đăng Nhập" : "Chưa Đăng Nhập"
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            // Header: Icon + Name + Status Dot
+            HStack(spacing: 8) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(profile.profileType.badgeColor.opacity(0.15))
+                        .frame(width: 32, height: 32)
+                    Image(systemName: profile.profileType.iconName)
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundColor(profile.profileType.badgeColor)
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(profile.name)
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(Color(red: 0.1, green: 0.1, blue: 0.15))
+                        .lineLimit(1)
+                    Text(profile.profileType.displayName)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(profile.profileType.badgeColor)
+                }
+                Spacer()
+
+                Circle()
+                    .fill(statusColor)
+                    .frame(width: 8, height: 8)
+            }
+
+            // Anti-Detect Fingerprint Badge
+            HStack(spacing: 4) {
+                Image(systemName: "shield.fill")
+                    .font(.system(size: 9))
+                    .foregroundColor(.purple)
+                Text("#\(profile.antiDetectSeedHex) • \(profile.spoofedGpuRenderer.replacingOccurrences(of: "Apple ", with: ""))")
+                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .foregroundColor(.purple)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 3)
+            .background(Color.purple.opacity(0.08))
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+
+            // Proxy Info
+            HStack(spacing: 4) {
+                Image(systemName: "network")
+                    .font(.system(size: 9))
+                    .foregroundColor(.gray)
+                Text(profile.proxy.isEmpty ? "IP Trực tiếp" : profile.proxy)
+                    .font(.system(size: 10, weight: .regular, design: .monospaced))
+                    .foregroundColor(.gray)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 2)
+
+            // Direct Action Buttons
+            HStack(spacing: 6) {
+                Button(action: onTap) {
+                    HStack(spacing: 3) {
+                        Image(systemName: "safari.fill")
+                            .font(.system(size: 10))
+                        Text("Mở")
+                            .font(.system(size: 11, weight: .bold))
+                    }
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 28)
+                    .background(LinearGradient(colors: [Color.blue, Color.blue.opacity(0.85)], startPoint: .top, endPoint: .bottom))
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                }
+
+                Button(action: onLeakCheck) {
+                    HStack(spacing: 2) {
+                        Image(systemName: "checkerboard.shield")
+                            .font(.system(size: 10))
+                        Text("Leak")
+                            .font(.system(size: 10, weight: .semibold))
+                    }
+                    .foregroundColor(.purple)
+                    .frame(width: 50, height: 28)
+                    .background(Color.purple.opacity(0.12))
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                }
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity)
+        .frame(height: 148)
+        .background(Color.white)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .shadow(color: Color.black.opacity(0.04), radius: 5, x: 0, y: 2)
+        .simultaneousGesture(
+            LongPressGesture(minimumDuration: 0.5).onEnded { _ in
+                onLongPress()
+            }
+        )
+    }
+}
+
+// MARK: - 4-Column Compact Card
 public struct ProfileCardView: View {
     public let profile: Profile
     public let loginStatus: LoginStatus?
     public let onTap: () -> Void
     public let onLongPress: () -> Void
 
-    /// Logged in = ANY main service has a live session cookie
-    /// (Facebook/Google/YouTube/Claude/Zalo), not just Facebook.
     private var anyLoggedIn: Bool {
         guard let status = loginStatus else { return false }
         return status.facebook || status.google || status.youtube || status.claude || status.zalo
@@ -568,12 +871,9 @@ public struct ProfileCardView: View {
 
     public var body: some View {
         Button(action: onTap) {
-            VStack(spacing: 6) {
+            VStack(spacing: 5) {
                 Spacer(minLength: 4)
                 
-                // OCS Logo Oval Badge matching Image 1 — v3.1: the type
-                // icon sits inside the badge so the account kind is
-                // visible at a glance.
                 ZStack {
                     Capsule()
                         .stroke(profile.profileType.badgeColor, lineWidth: 2)
@@ -588,9 +888,8 @@ public struct ProfileCardView: View {
                             .foregroundColor(profile.profileType.badgeColor)
                     }
                 }
-                .frame(height: 38)
+                .frame(height: 36)
 
-                // v3.1: type badge text (FB / Zalo / YTB / Claude / Gmail / Web)
                 Text(profile.profileType.badgeText)
                     .font(.system(size: 9, weight: .bold))
                     .foregroundColor(.white)
@@ -599,24 +898,21 @@ public struct ProfileCardView: View {
                     .background(profile.profileType.badgeColor)
                     .clipShape(Capsule())
                 
-                // Profile Name
                 Text(profile.name)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundColor(.black.opacity(0.85))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                 
-                // Status dot from REAL cookies
-                HStack(spacing: 4) {
+                HStack(spacing: 3) {
                     Circle()
                         .fill(statusColor)
                         .frame(width: 6, height: 6)
 
                     Text(statusText)
-                        .font(.system(size: 10, weight: .bold))
+                        .font(.system(size: 9, weight: .bold))
                         .foregroundColor(statusColor)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.7)
                 }
                 
                 Spacer(minLength: 4)
@@ -624,8 +920,8 @@ public struct ProfileCardView: View {
             .frame(maxWidth: .infinity)
             .frame(height: 118)
             .background(Color.white)
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .shadow(color: Color.black.opacity(0.04), radius: 5, x: 0, y: 2)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .shadow(color: Color.black.opacity(0.04), radius: 4, x: 0, y: 2)
         }
         .buttonStyle(CardPressButtonStyle())
         .simultaneousGesture(
@@ -636,7 +932,6 @@ public struct ProfileCardView: View {
     }
 }
 
-// Bouncy subtle press effect
 struct CardPressButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label

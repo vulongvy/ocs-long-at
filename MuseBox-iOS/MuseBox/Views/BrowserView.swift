@@ -390,6 +390,23 @@ public struct BrowserView: View {
                 .clipShape(Capsule())
             }
 
+            // 1-Tap Anti-Detect Leak Check
+            Button(action: {
+                navigateToUrlString("https://browserleaks.com/canvas")
+            }) {
+                HStack(spacing: 3) {
+                    Image(systemName: "shield.lefthalf.filled")
+                        .font(.system(size: 11, weight: .bold))
+                    Text("#\(currentProfile.antiDetectSeedHex)")
+                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                }
+                .foregroundColor(.purple)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 4)
+                .background(Color.purple.opacity(0.12))
+                .clipShape(Capsule())
+            }
+
             Spacer()
 
             // v3.1: bookmark star for the current page of the active tab
@@ -463,7 +480,9 @@ public struct BrowserView: View {
                 TextField("Nhập URL hoặc tìm kiếm...", text: $urlString, onCommit: {
                     navigateToUrlString(urlString)
                 })
-                .font(.system(size: 13))
+                .font(.system(size: 13, weight: .medium))
+                .foregroundColor(Color(red: 0.08, green: 0.08, blue: 0.12))
+                .tint(.blue)
                 .autocapitalization(.none)
                 .disableAutocorrection(true)
                 .keyboardType(.URL)
@@ -559,6 +578,8 @@ public struct BrowserView: View {
         HStack(spacing: 8) {
             TextField("Tìm trong trang...", text: $findText, onCommit: { runFind() })
                 .font(.system(size: 13))
+                .foregroundColor(Color(red: 0.08, green: 0.08, blue: 0.12))
+                .tint(.blue)
                 .autocapitalization(.none)
                 .disableAutocorrection(true)
 
@@ -711,6 +732,14 @@ struct TabWebViewRepresentable: UIViewRepresentable {
         if profile.desktopMode {
             config.defaultWebpagePreferences.preferredContentMode = .desktop
         }
+
+        // v3.2 Anti-Detect Engine: Deterministic Canvas, Audio, WebGL & Hardware Noise
+        let antiDetectScript = WKUserScript(
+            source: AntiDetectEngine.script(for: profile),
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: false
+        )
+        config.userContentController.addUserScript(antiDetectScript)
 
         // Utility: dark mode via injected CSS (real WKUserScript mechanism).
         if profile.darkModeEnabled {
@@ -1614,6 +1643,8 @@ struct IncognitoBrowserSheet: View {
                         .foregroundColor(.gray)
                     TextField("Nhập URL...", text: $urlText, onCommit: {})
                         .font(.system(size: 13))
+                        .foregroundColor(Color(red: 0.08, green: 0.08, blue: 0.12))
+                        .tint(.blue)
                         .autocapitalization(.none)
                         .disableAutocorrection(true)
                         .keyboardType(.URL)

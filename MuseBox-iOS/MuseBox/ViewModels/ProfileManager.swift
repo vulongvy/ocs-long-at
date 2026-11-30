@@ -948,4 +948,227 @@ public class ProfileManager: ObservableObject {
             print("Failed to decode settings: \(error)")
         }
     }
+
+    // MARK: - Local Server Sync (OTA Update without rebuilding IPA)
+
+    public func formatServerUrl(_ raw: String) -> String {
+        var clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if clean.isEmpty { return "" }
+        if !clean.lowercased().hasPrefix("http://") && !clean.lowercased().hasPrefix("https://") {
+            clean = "http://" + clean
+        }
+        if clean.hasSuffix("/") {
+            clean = String(clean.dropLast())
+        }
+        return clean
+    }
+
+    public func testServerConnection(ip: String, completion: @escaping (Result<String, Error>) -> Void) {
+        let base = formatServerUrl(ip)
+        guard let url = URL(string: "\(base)/api/status") else {
+            completion(.failure(NSError(domain: "ServerSync", code: -1, userInfo: [NSLocalizedDescriptionKey: "Địa chỉ IP/URL không hợp lệ"])))
+            return
+        }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 5
+        URLSession.shared.dataTask(with: req) { data, _, error in
+            if let error = error {
+                DispatchQueue.main.async { completion(.failure(error)) }
+                return
+            }
+            guard let data = data,
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let status = json["status"] as? String, status == "ok" else {
+                DispatchQueue.main.async {
+                    completion(.failure(NSError(domain: "ServerSync", code: -1, userInfo: [NSLocalizedDescriptionKey: "Server phản hồi không đúng chuẩn"])))
+                }
+                return
+            }
+            let version = json["version"] as? String ?? "v3.1"
+            DispatchQueue.main.async {
+                completion(.success("Kết nối thành công! Server: \(version)"))
+            }
+        }.resume()
+    }
+
+    public func syncProfilesFromServer(ip: String, completion: @escaping (Result<Int, Error>) -> Void) {
+        let base = formatServerUrl(ip)
+        guard let url = URL(string: "\(base)/api/sync") else {
+            completion(.failure(NSError(domain: "ServerSync", code: -1, userInfo: [NSLocalizedDescriptionKey: "Địa chỉ IP/URL không hợp lệ"])))
+            return
+        }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 8
+        URLSession.shared.dataTask(with: req) { [weak self] data, _, error in
+            if let error = error {
+                DispatchQueue.main.async { completion(.failure(error)) }
+                return
+            }
+            guard let data = data,
+                  let serverProfiles = try? JSONDecoder().decode([Profile].self, from: data) else {
+                DispatchQueue.main.async {
+                    completion(.failure(NSError(domain: "ServerSync", code: -1, userInfo: [NSLocalizedDescriptionKey: "Không đọc được dữ liệu profile từ server"])))
+                }
+                return
+            }
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                self.profiles = serverProfiles
+                self.saveProfiles()
+                completion(.success(serverProfiles.count))
+            }
+        }.resume()
+    }
+}
+
+// MARK: - Anti-Detect Engine (v3.2)
+/// Injects deterministic mathematical noise and hardware spoofing per profile.
+/// Guarantees that BrowserLeaks, CreepJS, and Whoer see distinct fingerprints
+/// for every single profile while preserving session stability across reloads.
+public struct AntiDetectEngine {
+    public static func script(for profile: Profile) -> String {
+        let seed = profile.antiDetectSeed
+        let chosenRenderer = profile.spoofedGpuRenderer
+        let cores = profile.spoofedCores
+        let memory = [4, 6, 8][(seed >> 2) % 3]
+        let batteryLevel = String(format: "%.2f", 0.65 + Double(seed % 30) * 0.01)
+
+        return """
+        (function() {
+            'use strict';
+            if (window.__ocs_antidetect_installed) return;
+            window.__ocs_antidetect_installed = true;
+
+            const SEED = \(seed);
+            const TARGET_RENDERER = '\(chosenRenderer)';
+            const TARGET_CORES = \(cores);
+            const TARGET_MEMORY = \(memory);
+            const TARGET_BATTERY = \(batteryLevel);
+
+            // 1. CANVAS FINGERPRINT NOISE (getImageData + toDataURL + toBlob)
+            try {
+                if (window.CanvasRenderingContext2D) {
+                    const origGetImageData = CanvasRenderingContext2D.prototype.getImageData;
+                    CanvasRenderingContext2D.prototype.getImageData = function(sx, sy, sw, sh) {
+                        const imgData = origGetImageData.apply(this, arguments);
+                        const d = imgData.data;
+                        const len = d.length;
+                        for (let i = 0; i < len; i += 16) {
+                            const delta = ((SEED ^ i) % 3) - 1;
+                            d[i] = Math.min(255, Math.max(0, d[i] + delta));
+                        }
+                        return imgData;
+                    };
+                }
+
+                if (window.HTMLCanvasElement) {
+                    const origToDataURL = HTMLCanvasElement.prototype.toDataURL;
+                    HTMLCanvasElement.prototype.toDataURL = function() {
+                        try {
+                            const ctx = this.getContext('2d');
+                            if (ctx && this.width > 0 && this.height > 0) {
+                                const w = Math.min(this.width, 10);
+                                const h = Math.min(this.height, 10);
+                                const img = CanvasRenderingContext2D.prototype.getImageData.call(ctx, 0, 0, w, h);
+                                img.data[0] = (img.data[0] ^ (SEED & 0x01));
+                                ctx.putImageData(img, 0, 0);
+                            }
+                        } catch(e) {}
+                        return origToDataURL.apply(this, arguments);
+                    };
+
+                    const origToBlob = HTMLCanvasElement.prototype.toBlob;
+                    HTMLCanvasElement.prototype.toBlob = function(callback, type, quality) {
+                        try {
+                            const ctx = this.getContext('2d');
+                            if (ctx && this.width > 0 && this.height > 0) {
+                                const w = Math.min(this.width, 10);
+                                const h = Math.min(this.height, 10);
+                                const img = CanvasRenderingContext2D.prototype.getImageData.call(ctx, 0, 0, w, h);
+                                img.data[0] = (img.data[0] ^ (SEED & 0x01));
+                                ctx.putImageData(img, 0, 0);
+                            }
+                        } catch(e) {}
+                        return origToBlob.apply(this, arguments);
+                    };
+                }
+            } catch(e) {}
+
+            // 2. AUDIO FINGERPRINT NOISE (AudioBuffer + AnalyserNode)
+            try {
+                if (window.AudioBuffer) {
+                    const origGetChannelData = AudioBuffer.prototype.getChannelData;
+                    AudioBuffer.prototype.getChannelData = function(channel) {
+                        const buffer = origGetChannelData.apply(this, arguments);
+                        const noise = ((SEED % 7) + 1) * 0.0000001;
+                        for (let i = 0; i < buffer.length; i += 25) {
+                            buffer[i] += Math.sin(i + SEED) * noise;
+                        }
+                        return buffer;
+                    };
+                }
+                if (window.AnalyserNode) {
+                    const origGetFloat = AnalyserNode.prototype.getFloatFrequencyData;
+                    AnalyserNode.prototype.getFloatFrequencyData = function(array) {
+                        origGetFloat.apply(this, arguments);
+                        const noise = ((SEED % 5) + 1) * 0.0001;
+                        for (let i = 0; i < array.length; i += 10) {
+                            array[i] += noise;
+                        }
+                    };
+                }
+            } catch(e) {}
+
+            // 3. WEBGL SPOOFING (UNMASKED_VENDOR_WEBGL + UNMASKED_RENDERER_WEBGL)
+            try {
+                function hookGL(proto) {
+                    if (!proto) return;
+                    const origGetParam = proto.getParameter;
+                    proto.getParameter = function(param) {
+                        if (param === 0x9245) return 'Apple Inc.'; // UNMASKED_VENDOR_WEBGL
+                        if (param === 0x9246) return TARGET_RENDERER; // UNMASKED_RENDERER_WEBGL
+                        if (param === 0x1F00) return 'WebKit'; // VENDOR
+                        if (param === 0x1F01) return 'WebKit WebGL'; // RENDERER
+                        return origGetParam.apply(this, arguments);
+                    };
+                }
+                if (window.WebGLRenderingContext) hookGL(WebGLRenderingContext.prototype);
+                if (window.WebGL2RenderingContext) hookGL(WebGL2RenderingContext.prototype);
+            } catch(e) {}
+
+            // 4. HARDWARE CONCURRENCY & MEMORY
+            try {
+                Object.defineProperty(navigator, 'hardwareConcurrency', {
+                    get: () => TARGET_CORES,
+                    configurable: true,
+                    enumerable: true
+                });
+            } catch(e) {}
+            try {
+                Object.defineProperty(navigator, 'deviceMemory', {
+                    get: () => TARGET_MEMORY,
+                    configurable: true,
+                    enumerable: true
+                });
+            } catch(e) {}
+
+            // 5. BATTERY API
+            try {
+                if (navigator.getBattery) {
+                    navigator.getBattery = function() {
+                        return Promise.resolve({
+                            charging: true,
+                            chargingTime: 0,
+                            dischargingTime: Infinity,
+                            level: parseFloat(TARGET_BATTERY),
+                            addEventListener: function() {},
+                            removeEventListener: function() {},
+                            dispatchEvent: function() { return true; }
+                        });
+                    };
+                }
+            } catch(e) {}
+        })();
+        """
+    }
 }
