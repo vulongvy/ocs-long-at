@@ -173,7 +173,7 @@ public struct ListView: View {
                         } else {
                             // Folder List View
                             VStack(spacing: 10) {
-                                ForEach(manager.allGroups, id: \.self) { group in
+                                ForEach(manager.allGroups, id: \.self) { (group: String) in
                                     FolderRow(
                                         title: group,
                                         count: manager.countForGroup(group),

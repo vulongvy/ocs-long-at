@@ -880,6 +880,19 @@ public class ProfileManager: ObservableObject {
 
     // MARK: - Helpers & Stats
 
+    public var allGroups: [String] {
+        let set = Set(profiles.map { $0.group })
+        let defaults = ["Facebook", "YouTube", "Zalo", "Gmail", "Muse AI"]
+        var result: [String] = []
+        for d in defaults {
+            if set.contains(d) { result.append(d) }
+        }
+        for s in set.sorted() {
+            if !result.contains(s) { result.append(s) }
+        }
+        return result.isEmpty ? defaults : result
+    }
+
     public func countForGroup(_ group: String) -> Int {
         profiles.filter { $0.group == group }.count
     }

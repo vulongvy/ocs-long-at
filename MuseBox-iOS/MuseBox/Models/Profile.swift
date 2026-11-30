@@ -227,7 +227,7 @@ public struct Profile: Identifiable, Codable, Equatable, Sendable {
         return cores[antiDetectSeed % cores.count]
     }
 
-    public enum ProfileStatus: String, Codable {
+    public enum ProfileStatus: String, Codable, Sendable {
         case active = "Active"
         case idle = "Idle"
         case loggedIn = "Logged In"
