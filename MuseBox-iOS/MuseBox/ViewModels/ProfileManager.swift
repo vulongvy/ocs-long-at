@@ -12,25 +12,47 @@ import Network
 /// Supported text formats (same field the old UI already used):
 ///   "host:port"
 ///   "user:pass@host:port"
+///   either of the above with a scheme prefix: "http://", "https://",
+///   "socks5://" — a scheme prefix WINS over the profile's proxyType picker.
+///
+/// Protocols (all three are real ProxyConfiguration initializers from
+/// Apple's Network framework — no tunnelling hacks):
+///   http   -> ProxyConfiguration(httpCONNECTProxy:tlsOptions: nil)
+///   https  -> ProxyConfiguration(httpCONNECTProxy:tlsOptions: NWProtocolTLS.Options())
+///   socks5 -> ProxyConfiguration(socksv5Proxy:)
 public enum ProxySupport {
     public struct ParsedProxy {
         public var host: String
         public var port: Int
         public var username: String?
         public var password: String?
+        /// Scheme stripped from the pasted string ("http"/"https"/"socks5"),
+        /// nil when the string had no scheme prefix.
+        public var scheme: String?
     }
 
     public static func parse(_ raw: String) -> ParsedProxy? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty { return nil }
 
-        var hostPort = trimmed
+        // Strip (and remember) a scheme prefix before splitting host/port.
+        var scheme: String? = nil
+        var rest = trimmed
+        for (prefix, name) in [("https://", "https"), ("socks5://", "socks5"), ("socks://", "socks5"), ("http://", "http")] {
+            if rest.lowercased().hasPrefix(prefix) {
+                scheme = name
+                rest = String(rest.dropFirst(prefix.count))
+                break
+            }
+        }
+
+        var hostPort = rest
         var username: String? = nil
         var password: String? = nil
 
-        if let atIndex = trimmed.lastIndex(of: "@") {
-            let userInfo = String(trimmed[..<atIndex])
-            hostPort = String(trimmed[trimmed.index(after: atIndex)...])
+        if let atIndex = rest.lastIndex(of: "@") {
+            let userInfo = String(rest[..<atIndex])
+            hostPort = String(rest[rest.index(after: atIndex)...])
             if let colonIndex = userInfo.firstIndex(of: ":") {
                 username = String(userInfo[..<colonIndex])
                 password = String(userInfo[userInfo.index(after: colonIndex)...])
@@ -44,23 +66,46 @@ public enum ProxySupport {
         let portString = String(hostPort[hostPort.index(after: colonIndex)...]).trimmingCharacters(in: .whitespaces)
         guard !host.isEmpty, let port = Int(portString), port > 0, port <= 65535 else { return nil }
 
-        return ParsedProxy(host: host, port: port, username: username, password: password)
+        return ParsedProxy(host: host, port: port, username: username, password: password, scheme: scheme)
+    }
+
+    /// Normalizes a proxyType picker value / scheme to "http"|"https"|"socks5".
+    public static func normalizedType(_ raw: String) -> String {
+        switch raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "https": return "https"
+        case "socks5", "socks": return "socks5"
+        default: return "http"
+        }
     }
 
     /// Builds the [ProxyConfiguration] to assign to a WKWebsiteDataStore or a
     /// URLSessionConfiguration. Empty array = no proxy (direct connection).
+    ///
+    /// `type` is the profile's proxyType picker value; a scheme prefix in
+    /// the proxy string itself overrides it.
     ///
     /// NOTE (WebKit behaviour): proxyConfigurations is only picked up by web
     /// content processes created AFTER it is set. Changing a profile's proxy
     /// therefore requires recreating its WKWebView — BrowserView keys its
     /// web views by the proxy string so an edit forces a fresh web view.
     @available(iOS 17.0, *)
-    public static func proxyConfigurations(from raw: String) -> [ProxyConfiguration] {
+    public static func proxyConfigurations(from raw: String, type: String = "http") -> [ProxyConfiguration] {
         guard let parsed = parse(raw),
               let port = NWEndpoint.Port(rawValue: UInt16(parsed.port)) else { return [] }
 
         let endpoint = NWEndpoint.hostPort(host: NWEndpoint.Host(parsed.host), port: port)
-        var config = ProxyConfiguration(httpCONNECTProxy: endpoint, tlsOptions: nil)
+        let resolvedType = parsed.scheme.map { normalizedType($0) } ?? normalizedType(type)
+
+        var config: ProxyConfiguration
+        switch resolvedType {
+        case "https":
+            // HTTP CONNECT tunnelled over TLS to the proxy itself.
+            config = ProxyConfiguration(httpCONNECTProxy: endpoint, tlsOptions: NWProtocolTLS.Options())
+        case "socks5":
+            config = ProxyConfiguration(socksv5Proxy: endpoint)
+        default:
+            config = ProxyConfiguration(httpCONNECTProxy: endpoint, tlsOptions: nil)
+        }
         if let username = parsed.username, let password = parsed.password {
             config.applyCredential(username: username, password: password)
         }
@@ -76,10 +121,21 @@ public enum ProxySupport {
 public struct LoginStatus: Equatable {
     public var facebook: Bool = false
     public var google: Bool = false
+    /// v3.1: YouTube sign-in state. A YouTube login leaves its session
+    /// cookies on youtube.com (not on a google.* domain), so it is checked
+    /// separately from the Google/Gmail state above.
+    public var youtube: Bool = false
+    /// v3.1: Zalo sign-in state — HEURISTIC. There is no public cookie
+    /// contract for chat.zalo.me; the check requires a cookie on a zalo.me
+    /// domain whose name contains "zpw" (Zalo web's own session cookie
+    /// family) or "session". A random zalo.me cookie (tracking etc.) does
+    /// NOT count, but a renamed session cookie could still be missed.
+    public var zalo: Bool = false
     /// Heuristic only: true when a cookie whose name contains "session"
     /// exists on claude.ai / muse.ai in this profile's store. Cookie names
     /// on those services are not a public contract, so this can be wrong —
-    /// facebook (c_user) and google (SID/SAPISID) are the reliable signals.
+    /// facebook (c_user), google (SID/SAPISID/HSID/SSID) and youtube
+    /// (SAPISID/LOGIN_INFO/...) are the reliable signals.
     public var claude: Bool = false
     public var checkedAt: Date? = nil
 }
@@ -101,8 +157,12 @@ public class ProfileManager: ObservableObject {
     }
 
     private let saveKey = "ocs_long_at_profiles_v3"
-    private let settingsKey = "ocs_long_at_settings_v2"
-    
+    // v3.1: settings key bumped so a previously saved settings blob (which
+    // still carries the old iOS 17_5 default user agent) cannot override the
+    // new Safari iOS 18 default UA. Settings are just view preferences, so
+    // resetting them once is harmless.
+    private let settingsKey = "ocs_long_at_settings_v3"
+
     // Cache for iOS 16 fallback stores
     private var fallbackStores: [UUID: WKWebsiteDataStore] = [:]
 
@@ -115,13 +175,13 @@ public class ProfileManager: ObservableObject {
 
     // MARK: - Data Store Isolation (iOS 17+ with iOS 16 fallback)
 
-    /// Returns the profile's OWN data store and applies the
-    /// profile's proxy to it on iOS 17+. On iOS 16, creates an isolated
-    /// non-persistent store with cookie persistence.
+    /// Returns the profile's OWN persistent data store (identified by the
+    /// profile's UUID) and applies the profile's proxy to it on iOS 17+.
+    /// On iOS 16, creates an isolated non-persistent store with cookie persistence.
     public func websiteDataStore(for profile: Profile) -> WKWebsiteDataStore {
         if #available(iOS 17.0, *) {
             let store = WKWebsiteDataStore(forIdentifier: profile.id)
-            store.proxyConfigurations = ProxySupport.proxyConfigurations(from: profile.proxy)
+            store.proxyConfigurations = ProxySupport.proxyConfigurations(from: profile.proxy, type: profile.proxyType)
             return store
         } else {
             if let existing = fallbackStores[profile.id] {
@@ -150,7 +210,7 @@ public class ProfileManager: ObservableObject {
         clearHistory(for: profile.id)
     }
 
-    // Cookie persistence for iOS 16
+    // Cookie persistence for iOS 16 fallback
     private func restoreCookies(for profile: Profile, into store: WKWebsiteDataStore) {
         guard let data = UserDefaults.standard.data(forKey: "saved_cookies_\(profile.id.uuidString)"),
               let cookieDicts = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
@@ -195,13 +255,29 @@ public class ProfileManager: ObservableObject {
         store.httpCookieStore.getAllCookies { [weak self] cookies in
             var status = LoginStatus()
             status.checkedAt = Date()
+            // Session cookie names Google sets after a real sign-in.
+            let googleCookieNames: Set<String> = ["SID", "SAPISID", "HSID", "SSID"]
+            let youtubeCookieNames: Set<String> = ["SAPISID", "SID", "HSID", "SSID", "LOGIN_INFO"]
             for cookie in cookies {
                 let domain = cookie.domain.lowercased()
                 if domain.contains("facebook.com") && cookie.name == "c_user" {
                     status.facebook = true
                 }
-                if domain.contains("google.") && (cookie.name == "SID" || cookie.name == "SAPISID") {
+                if domain.contains("google.") && googleCookieNames.contains(cookie.name) {
                     status.google = true
+                }
+                // A YouTube login stores its session on youtube.com, so it
+                // must be detected there — checking google.* alone misses it.
+                if domain.contains("youtube.com") && youtubeCookieNames.contains(cookie.name) {
+                    status.youtube = true
+                }
+                // Zalo (heuristic, see LoginStatus.zalo): a session-ish
+                // cookie on a zalo.me domain.
+                if domain.contains("zalo.me") {
+                    let cookieName = cookie.name.lowercased()
+                    if cookieName.contains("zpw") || cookieName.contains("session") {
+                        status.zalo = true
+                    }
                 }
                 if (domain.contains("claude.ai") || domain.contains("muse.ai"))
                     && cookie.name.lowercased().contains("session") {
@@ -233,7 +309,7 @@ public class ProfileManager: ObservableObject {
     public func testProxy(for profile: Profile, completion: @escaping (Result<String, Error>) -> Void) {
         if #available(iOS 17.0, *) {
             let config = URLSessionConfiguration.ephemeral
-            config.proxyConfigurations = ProxySupport.proxyConfigurations(from: profile.proxy)
+            config.proxyConfigurations = ProxySupport.proxyConfigurations(from: profile.proxy, type: profile.proxyType)
             config.timeoutIntervalForRequest = 15
             let session = URLSession(configuration: config)
             guard let url = URL(string: "https://api.ipify.org") else { return }
@@ -362,37 +438,194 @@ public class ProfileManager: ObservableObject {
         saveProfiles()
     }
 
+    /// v3.1 (CRUD rule): single history entries are deletable too, not
+    /// just "clear all". Identified by the HistoryItem's stable id.
+    public func removeHistoryItem(profileId: UUID, itemId: UUID) {
+        guard let index = profiles.firstIndex(where: { $0.id == profileId }) else { return }
+        profiles[index].history.removeAll(where: { $0.id == itemId })
+        saveProfiles()
+    }
+
+    /// v3.1: closes every tab of the profile and immediately replaces
+    /// them with ONE fresh tab on the profile's home page, so a profile
+    /// can never end up in a 0-tab state.
+    public func closeAllTabs(profileId: UUID) {
+        guard let index = profiles.firstIndex(where: { $0.id == profileId }) else { return }
+        let fresh = BrowserTab(url: profiles[index].effectiveHomePage)
+        profiles[index].tabs = [fresh]
+        profiles[index].activeTabId = fresh.id
+        saveProfiles()
+    }
+
+    /// v3.1: wipes ONLY cache-type data of the profile's store — cookies
+    /// and local storage (and therefore logins) are kept. Used by the
+    /// storage section in the detail sheet and by the per-profile
+    /// "auto clear cache when the browser closes" toggle.
+    public func clearCacheOnly(for profile: Profile, completion: (() -> Void)? = nil) {
+        let store = websiteDataStore(for: profile)
+        let cacheTypes: Set<String> = [
+            WKWebsiteDataTypeDiskCache,
+            WKWebsiteDataTypeMemoryCache,
+            WKWebsiteDataTypeServiceWorker,
+            WKWebsiteDataTypeOfflineWebApplicationCache
+        ]
+        store.removeData(ofTypes: cacheTypes, modifiedSince: Date(timeIntervalSince1970: 0)) {
+            completion?()
+        }
+    }
+
+    /// v3.1: the app's last-resort delete path — removes EVERY profile,
+    /// every per-profile website data store, and resets the app settings
+    /// to defaults.
+    public func resetEverything() {
+        let all = profiles
+        profiles = []
+        loginStatuses = [:]
+        saveProfiles()
+        settings = AppSettings.default
+        persistSettings()
+        Task {
+            for profile in all {
+                await clearData(for: profile)
+            }
+        }
+    }
+
+    // MARK: - Bookmarks / Favourites (per profile, persisted with the profile)
+
+    public func isBookmarked(profileId: UUID, url: String) -> Bool {
+        guard let profile = profiles.first(where: { $0.id == profileId }) else { return false }
+        return profile.bookmarks.contains(where: { $0.url == url })
+    }
+
+    public func addBookmark(profileId: UUID, url: String, title: String) {
+        guard let index = profiles.firstIndex(where: { $0.id == profileId }) else { return }
+        if profiles[index].bookmarks.contains(where: { $0.url == url }) { return }
+        let bookmark = WebBookmark(title: title.isEmpty ? url : title, url: url)
+        profiles[index].bookmarks.insert(bookmark, at: 0)
+        saveProfiles()
+    }
+
+    public func removeBookmark(profileId: UUID, bookmarkId: UUID) {
+        guard let index = profiles.firstIndex(where: { $0.id == profileId }) else { return }
+        profiles[index].bookmarks.removeAll(where: { $0.id == bookmarkId })
+        saveProfiles()
+    }
+
+    /// v3.1 (CRUD rule): bookmarks can be renamed after creation.
+    public func renameBookmark(profileId: UUID, bookmarkId: UUID, newTitle: String) {
+        let trimmed = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let index = profiles.firstIndex(where: { $0.id == profileId }),
+              let bookmarkIndex = profiles[index].bookmarks.firstIndex(where: { $0.id == bookmarkId }) else { return }
+        profiles[index].bookmarks[bookmarkIndex].title = trimmed
+        saveProfiles()
+    }
+
+    public func removeBookmark(profileId: UUID, url: String) {
+        guard let index = profiles.firstIndex(where: { $0.id == profileId }) else { return }
+        profiles[index].bookmarks.removeAll(where: { $0.url == url })
+        saveProfiles()
+    }
+
+    /// Adds the page when it is not bookmarked yet, removes it when it is.
+    /// Returns the new bookmarked state.
+    @discardableResult
+    public func toggleBookmark(profileId: UUID, url: String, title: String) -> Bool {
+        if isBookmarked(profileId: profileId, url: url) {
+            removeBookmark(profileId: profileId, url: url)
+            return false
+        }
+        addBookmark(profileId: profileId, url: url, title: title)
+        return true
+    }
+
     // MARK: - Profile Management
 
     public func addProfile(
         name: String,
         group: String = "Muse AI",
         proxy: String = "",
-        notes: String = ""
+        proxyType: String = "http",
+        notes: String = "",
+        type: ProfileType = .web
     ) {
+        // v3.1: the profile starts life on its type's home page — the
+        // first tab opens there, not on a hardcoded default site.
+        let firstTab = BrowserTab(url: type.homePage)
+        let sameTypeCount = profiles.filter { $0.profileType == type }.count
         let newProfile = Profile(
-            name: name.isEmpty ? "Muse \(profiles.count + 1)" : name,
-            group: group.isEmpty ? "Muse AI" : group,
+            name: name.isEmpty ? "\(type.namePrefix) \(sameTypeCount + 1)" : name,
+            group: group.isEmpty ? type.groupName : group,
             notes: notes,
             proxy: proxy,
-            status: .active
+            proxyType: ProxySupport.normalizedType(proxyType),
+            lastVisitedUrl: type.homePage,
+            status: .active,
+            tabs: [firstTab],
+            activeTabId: firstTab.id,
+            type: type.rawValue
         )
         profiles.append(newProfile)
         saveProfiles()
     }
 
-    public func batchCreateProfiles(prefix: String = "Muse", count: Int = 10, group: String = "Muse AI") {
-        let startIndex = profiles.count + 1
+    public func batchCreateProfiles(prefix: String = "Muse", count: Int = 10, group: String = "Muse AI", type: ProfileType = .claude, proxies: [String] = [], proxyType: String = "http") {
+        let startIndex = profiles.filter { $0.profileType == type }.count + 1
         for i in 0..<count {
             let name = "\(prefix) \(startIndex + i)"
+            let firstTab = BrowserTab(url: type.homePage)
+            // v3.1: pasted proxy list is dealt out in order — profile i
+            // gets line i; when the list runs out the proxy stays empty.
+            let assignedProxy = i < proxies.count ? proxies[i] : ""
             let profile = Profile(
                 name: name,
                 group: group,
-                status: .active
+                proxy: assignedProxy,
+                proxyType: ProxySupport.normalizedType(proxyType),
+                lastVisitedUrl: type.homePage,
+                status: .active,
+                tabs: [firstTab],
+                activeTabId: firstTab.id,
+                type: type.rawValue
             )
             profiles.append(profile)
         }
         saveProfiles()
+    }
+
+    /// v3.1: creates a new profile copying ONLY the configuration of the
+    /// source (type, group, proxy, proxyType, user agent, utility toggles).
+    /// Cookies and login sessions are NOT copied and cannot be: the copy
+    /// gets a brand-new UUID, hence a brand-new WKWebsiteDataStore — iOS
+    /// gives no way to export another profile's cookies into it.
+    public func duplicateProfile(from source: Profile) {
+        let firstTab = BrowserTab(url: source.lastVisitedUrl)
+        let copy = Profile(
+            name: source.name + " (bản sao)",
+            group: source.group,
+            notes: source.notes,
+            proxy: source.proxy,
+            proxyType: source.proxyType,
+            userAgent: source.userAgent,
+            lastVisitedUrl: source.lastVisitedUrl,
+            status: .active,
+            tabs: [firstTab],
+            activeTabId: firstTab.id,
+            adBlockEnabled: source.adBlockEnabled,
+            darkModeEnabled: source.darkModeEnabled,
+            desktopMode: source.desktopMode,
+            type: source.type
+        )
+        profiles.append(copy)
+        saveProfiles()
+    }
+
+    /// Persists the current settings. (saveSettings() existed but was
+    /// never called in the pushed build, so settings changes were lost
+    /// on relaunch — the Face ID toggle in v3.1 depends on this.)
+    public func persistSettings() {
+        saveSettings()
     }
 
     public func updateProfile(_ profile: Profile) {
@@ -411,21 +644,237 @@ public class ProfileManager: ObservableObject {
         saveProfiles()
     }
 
-    // MARK: - Backup & Restore
+    // MARK: - Backup & Restore (v3.1: async, includes cookies)
 
-    public func exportBackup() -> URL? {
-        return BackupManager.shared.exportBackup(profiles: profiles)
+    public enum RestoreOutcome {
+        case success
+        case needsPassword
+        case wrongPassword
+        case failure
     }
 
-    public func restoreBackup(from fileURL: URL) -> Bool {
+    /// Collects every cookie of the given profiles from their own data
+    /// stores. Each profile's cookies come from its own store only —
+    /// stores are isolated per profile id.
+    private func collectCookies(for targetProfiles: [Profile], completion: @escaping ([String: [CookieBackup]]) -> Void) {
+        var result: [String: [CookieBackup]] = [:]
+        let lock = NSLock()
+        let group = DispatchGroup()
+        for profile in targetProfiles {
+            group.enter()
+            websiteDataStore(for: profile).httpCookieStore.getAllCookies { cookies in
+                lock.lock()
+                result[profile.id.uuidString] = cookies.map { CookieBackup(cookie: $0) }
+                lock.unlock()
+                group.leave()
+            }
+        }
+        group.notify(queue: .main) {
+            completion(result)
+        }
+    }
+
+    /// Writes cookies from a payload back into the profiles' stores.
+    /// IMPORTANT: this must finish before the user opens a restored
+    /// profile in the browser, otherwise the site loads without the
+    /// restored session. Expired cookies are skipped.
+    private func writeCookies(payload: BackupPayload, idMapping: [String: String], completion: @escaping () -> Void) {
+        guard let cookiesByProfile = payload.cookies, !cookiesByProfile.isEmpty else {
+            completion()
+            return
+        }
+        let group = DispatchGroup()
+        let now = Date()
+        for profile in profiles {
+            let sourceId = idMapping.first(where: { $0.value == profile.id.uuidString })?.key ?? profile.id.uuidString
+            guard let list = cookiesByProfile[sourceId] else { continue }
+            let cookieStore = websiteDataStore(for: profile).httpCookieStore
+            for backup in list {
+                if let expires = backup.expiresDate, expires < now { continue }
+                guard let cookie = backup.makeHTTPCookie() else { continue }
+                group.enter()
+                cookieStore.setCookie(cookie) {
+                    group.leave()
+                }
+            }
+        }
+        group.notify(queue: .main) {
+            completion()
+        }
+    }
+
+    private func loadPayload(from fileURL: URL, password: String?) -> Result<BackupPayload, RestoreOutcome> {
+        let accessed = fileURL.startAccessingSecurityScopedResource()
+        defer {
+            if accessed { fileURL.stopAccessingSecurityScopedResource() }
+        }
+        guard let data = try? Data(contentsOf: fileURL) else {
+            return .failure(.failure)
+        }
         do {
-            let restored = try BackupManager.shared.restoreBackup(from: fileURL)
-            self.profiles = restored
-            saveProfiles()
-            return true
+            return .success(try BackupManager.shared.loadPayload(from: data, password: password))
+        } catch BackupFileError.needsPassword {
+            return .failure(.needsPassword)
+        } catch BackupFileError.wrongPassword {
+            return .failure(.wrongPassword)
         } catch {
-            print("Failed to restore: \(error)")
-            return false
+            return .failure(.failure)
+        }
+    }
+
+    /// Exports ALL profiles plus their cookies. Optional password
+    /// encrypts the file (.ocsbackup).
+    public func exportBackup(password: String?, completion: @escaping (URL?) -> Void) {
+        collectCookies(for: profiles) { cookies in
+            let payload = BackupPayload(profiles: self.profiles, cookies: cookies)
+            let url = BackupManager.shared.writeBackup(payload: payload, password: password)
+            DispatchQueue.main.async {
+                completion(url)
+            }
+        }
+    }
+
+    /// Restores a full backup. Cookies are written into each profile's
+    /// store BEFORE the completion fires, so opening a profile right
+    /// after a restore already sees its session.
+    public func restoreBackup(from fileURL: URL, password: String?, completion: @escaping (RestoreOutcome) -> Void) {
+        switch loadPayload(from: fileURL, password: password) {
+        case .failure(let outcome):
+            completion(outcome)
+        case .success(let payload):
+            self.profiles = payload.profiles
+            saveProfiles()
+            writeCookies(payload: payload, idMapping: [:]) { [weak self] in
+                self?.refreshAllLoginStatuses()
+                completion(.success)
+            }
+        }
+    }
+
+    // MARK: - Single-profile export / import (v3.1)
+
+    /// Exports ONE profile (with its cookies) as a standalone file.
+    public func exportSingleProfile(_ profile: Profile, password: String?, completion: @escaping (URL?) -> Void) {
+        collectCookies(for: [profile]) { cookies in
+            let payload = BackupPayload(profiles: [profile], cookies: cookies)
+            let name = "OCS_Profile_\(BackupManager.sanitizedFileName(profile.name))"
+            let url = BackupManager.shared.writeBackup(payload: payload, password: password, fileName: name)
+            DispatchQueue.main.async {
+                completion(url)
+            }
+        }
+    }
+
+    /// Exports every profile as its OWN file inside one folder:
+    /// Documents/OCS-Backup-<timestamp>/<Profile name>.json
+    /// Duplicate profile names get a numeric suffix. Completion returns
+    /// the folder URL so the caller can share the whole folder.
+    public func exportEachProfileToFolder(password: String?, completion: @escaping (URL?) -> Void) {
+        collectCookies(for: profiles) { cookies in
+            guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
+                DispatchQueue.main.async { completion(nil) }
+                return
+            }
+            let folder = documents.appendingPathComponent("OCS-Backup-\(BackupManager.dateStamp())", isDirectory: true)
+            do {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            } catch {
+                DispatchQueue.main.async { completion(nil) }
+                return
+            }
+            var usedNames = Set<String>()
+            for profile in self.profiles {
+                let payload = BackupPayload(
+                    profiles: [profile],
+                    cookies: [profile.id.uuidString: cookies[profile.id.uuidString] ?? []]
+                )
+                let base = BackupManager.sanitizedFileName(profile.name)
+                var candidate = base
+                var suffix = 2
+                while usedNames.contains(candidate.lowercased()) {
+                    candidate = "\(base)-\(suffix)"
+                    suffix += 1
+                }
+                usedNames.insert(candidate.lowercased())
+                _ = BackupManager.shared.writeBackup(payload: payload, password: password, fileName: candidate, folder: folder)
+            }
+            DispatchQueue.main.async {
+                completion(folder)
+            }
+        }
+    }
+
+    /// Imports a single-profile file as a NEW profile (new id, name gets
+    /// " (nhập)"). Its cookies are written into the NEW profile's store,
+    /// so an exported logged-in profile comes back logged in.
+    /// The imported profile is a normal Profile afterwards: it can be
+    /// edited, duplicated and deleted through the same paths as a
+    /// hand-created one.
+    public func importProfile(from fileURL: URL, password: String?, completion: @escaping (RestoreOutcome) -> Void) {
+        switch loadPayload(from: fileURL, password: password) {
+        case .failure(let outcome):
+            completion(outcome)
+        case .success(let payload):
+            guard let source = payload.profiles.first else {
+                completion(.failure)
+                return
+            }
+            var copy = source
+            let oldId = source.id.uuidString
+            copy.id = UUID()
+            copy.name = source.name + " (nhập)"
+            if copy.tabs.isEmpty {
+                let tab = BrowserTab(url: copy.effectiveHomePage)
+                copy.tabs = [tab]
+                copy.activeTabId = tab.id
+            }
+            profiles.append(copy)
+            saveProfiles()
+            writeCookies(payload: payload, idMapping: [oldId: copy.id.uuidString]) { [weak self] in
+                self?.refreshLoginStatus(for: copy)
+                completion(.success)
+            }
+        }
+    }
+
+    // MARK: - Per-profile saved files (v3.1)
+
+    /// Every profile gets its own folder for files saved from the
+    /// browser (page PDFs, page snapshots):
+    /// Documents/Profiles/<profile UUID>/
+    public func profileFilesDirectory(for profileId: UUID) -> URL? {
+        guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
+            return nil
+        }
+        let dir = documents
+            .appendingPathComponent("Profiles", isDirectory: true)
+            .appendingPathComponent(profileId.uuidString, isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    public func savedFilesCount(for profileId: UUID) -> Int {
+        guard let dir = profileFilesDirectory(for: profileId),
+              let items = try? FileManager.default.contentsOfDirectory(atPath: dir.path) else {
+            return 0
+        }
+        return items.count
+    }
+
+    /// Saves data into the profile's own folder with a timestamped name
+    /// and returns the file URL (also usable for sharing).
+    public func saveBrowserFile(data: Data, profile: Profile, baseName: String, fileExtension: String) -> URL? {
+        guard let dir = profileFilesDirectory(for: profile.id) else { return nil }
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        let name = "\(BackupManager.sanitizedFileName(baseName))-\(formatter.string(from: Date())).\(fileExtension)"
+        let url = dir.appendingPathComponent(name)
+        do {
+            try data.write(to: url)
+            return url
+        } catch {
+            print("Failed to save browser file: \(error)")
+            return nil
         }
     }
 

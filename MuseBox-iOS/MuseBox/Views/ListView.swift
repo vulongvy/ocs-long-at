@@ -366,9 +366,25 @@ struct FolderProfilesSheet: View {
                 } else {
                     ForEach(groupProfiles) { profile in
                         HStack {
+                            // v3.1: type icon + badge for the row
+                            Image(systemName: profile.profileType.iconName)
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundColor(profile.profileType.badgeColor)
+                                .frame(width: 28, height: 28)
+                                .background(profile.profileType.badgeColor.opacity(0.12))
+                                .clipShape(Circle())
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(profile.name)
-                                    .font(.headline)
+                                HStack(spacing: 6) {
+                                    Text(profile.name)
+                                        .font(.headline)
+                                    Text(profile.profileType.badgeText)
+                                        .font(.system(size: 9, weight: .bold))
+                                        .foregroundColor(.white)
+                                        .padding(.horizontal, 5)
+                                        .padding(.vertical, 1)
+                                        .background(profile.profileType.badgeColor)
+                                        .clipShape(Capsule())
+                                }
                                 Text("Lần cuối: \(profile.lastVisitedUrl)")
                                     .font(.caption)
                                     .foregroundColor(.gray)

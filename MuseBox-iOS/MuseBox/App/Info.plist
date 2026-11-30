@@ -17,9 +17,9 @@
     <key>CFBundlePackageType</key>
     <string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
     <key>CFBundleShortVersionString</key>
-    <string>3.0.0</string>
+    <string>3.1.0</string>
     <key>CFBundleVersion</key>
-    <string>3</string>
+    <string>4</string>
     <key>LSRequiresIPhoneOS</key>
     <true/>
     <key>MinimumOSVersion</key>
@@ -52,5 +52,19 @@
     <string>Cần quyền thư viện ảnh để tải media lên Muse, Facebook, YouTube.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>Cần quyền microphone khi dùng voice hoặc ghi âm.</string>
+    <key>NSFaceIDUsageDescription</key>
+    <string>OCS Browser dùng Face ID để khoá app khi bật tính năng Khoá app trong Cài đặt.</string>
+    <!-- v3.1: quick-open deep link, e.g. ocsbrowser://profile/<uuid> -->
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>com.ocslongat.manager.profilelink</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>ocsbrowser</string>
+            </array>
+        </dict>
+    </array>
 </dict>
 </plist>
