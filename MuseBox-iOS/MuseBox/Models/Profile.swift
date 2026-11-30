@@ -1,6 +1,6 @@
 import Foundation
 
-public struct HistoryItem: Identifiable, Codable, Equatable {
+public struct HistoryItem: Identifiable, Codable, Equatable, Sendable {
     public var id: UUID
     public var title: String
     public var url: String
@@ -17,7 +17,7 @@ public struct HistoryItem: Identifiable, Codable, Equatable {
 /// One browser tab belonging to a profile. All tabs of a profile share the
 /// profile's WKWebsiteDataStore (same cookies/session), but each tab keeps
 /// its own current URL/title and its own WKWebView instance.
-public struct BrowserTab: Identifiable, Codable, Equatable {
+public struct BrowserTab: Identifiable, Codable, Equatable, Sendable {
     public var id: UUID
     public var url: String
     public var title: String
@@ -29,7 +29,7 @@ public struct BrowserTab: Identifiable, Codable, Equatable {
     }
 }
 
-public struct Profile: Identifiable, Codable, Equatable {
+public struct Profile: Identifiable, Codable, Equatable, Sendable {
     public var id: UUID
     public var name: String
     public var group: String

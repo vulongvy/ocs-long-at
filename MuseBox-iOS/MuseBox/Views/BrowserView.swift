@@ -592,7 +592,10 @@ enum AdBlockRules {
     """
 
     static func install(into controller: WKUserContentController, completion: @escaping () -> Void) {
-        let store = WKContentRuleListStore.default()
+        guard let store = WKContentRuleListStore.default() else {
+            completion()
+            return
+        }
         store.lookUpContentRuleList(forIdentifier: identifier) { list, _ in
             if let list = list {
                 controller.add(list)
