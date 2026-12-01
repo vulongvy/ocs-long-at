@@ -45,7 +45,11 @@
     <dict>
         <key>NSAllowsArbitraryLoads</key>
         <true/>
+        <key>NSAllowsLocalNetworking</key>
+        <true/>
     </dict>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>OCS Browser cần quyền mạng cục bộ (LAN/WiFi) để kết nối và đồng bộ với server local trên máy tính.</string>
     <key>NSCameraUsageDescription</key>
     <string>Cần quyền camera để tải ảnh hoặc video lên Muse, Facebook, YouTube.</string>
     <key>NSPhotoLibraryUsageDescription</key>

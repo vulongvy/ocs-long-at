@@ -89,9 +89,14 @@ public struct ListView: View {
                     Image(systemName: "magnifyingglass")
                         .foregroundColor(.gray)
                         .font(.system(size: 13))
-                    TextField("Tìm kiếm profile, proxy, ghi chú...", text: $manager.searchText)
+                    TextField(
+                        "",
+                        text: $manager.searchText,
+                        prompt: Text("Tìm kiếm profile, proxy, ghi chú...").foregroundColor(.gray)
+                    )
                         .font(.system(size: 13))
                         .foregroundColor(Color(red: 0.08, green: 0.08, blue: 0.12))
+                        .tint(.blue)
                         .autocapitalization(.none)
                         .disableAutocorrection(true)
                     if !manager.searchText.isEmpty {
@@ -252,18 +257,18 @@ public struct ListView: View {
             // Action Buttons
             HStack(spacing: 6) {
                 Button(action: {
-                    var target = profile
-                    target.lastVisitedUrl = "https://browserleaks.com/canvas"
-                    manager.updateProfile(target)
+                    let target = manager.openUrlInProfile(profile, url: "https://browserleaks.com/canvas")
                     activeProfileForBrowser = target
                 }) {
                     Text("Leak")
                         .font(.system(size: 11, weight: .bold))
+                        .lineLimit(1)
                         .foregroundColor(.purple)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 6)
                         .background(Color.purple.opacity(0.12))
                         .clipShape(Capsule())
+                        .fixedSize()
                 }
 
                 Button(action: {

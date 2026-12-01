@@ -205,19 +205,26 @@ public struct Profile: Identifiable, Codable, Equatable, Sendable {
         ProfileType(rawValue: type) ?? ProfileType.infer(fromGroup: group)
     }
 
-    /// Unique anti-detect seed integer computed deterministically from profile UUID
+    /// Deterministic positive 31-bit seed computed directly from UUID string
+    /// (never uses Swift's per-process randomized hashValue).
     public var antiDetectSeed: Int {
-        abs(id.hashValue)
+        var hash: UInt64 = 14695981039346656037
+        for byte in id.uuidString.utf8 {
+            hash ^= UInt64(byte)
+            hash &*= 1099511628211
+        }
+        let val = Int(hash & 0x7FFF_FFFF)
+        return val == 0 ? 1 : val
     }
 
     /// Short 4-hex seed display for UI badges (e.g. "A4F2")
     public var antiDetectSeedHex: String {
-        String(format: "%04X", abs(id.hashValue) & 0xFFFF)
+        String(format: "%04X", antiDetectSeed & 0xFFFF)
     }
 
     /// Deterministic spoofed GPU renderer name for this profile
     public var spoofedGpuRenderer: String {
-        let gpus = ["Apple GPU", "Apple A15 GPU", "Apple A16 GPU", "Apple A17 Pro GPU", "Apple M1 GPU", "Apple M2 GPU"]
+        let gpus = ["Apple A14 GPU", "Apple A15 GPU", "Apple A16 GPU", "Apple A17 Pro", "Apple A18 Pro", "Apple M1 GPU"]
         return gpus[antiDetectSeed % gpus.count]
     }
 

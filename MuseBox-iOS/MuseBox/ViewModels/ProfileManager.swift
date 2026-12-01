@@ -411,6 +411,23 @@ public class ProfileManager: ObservableObject {
         saveProfiles()
     }
 
+    /// Opens or updates the active tab (or switches to an existing matching tab)
+    /// to load a target URL when launching the browser from a card button (e.g. Leak Check).
+    @discardableResult
+    public func openUrlInProfile(_ profile: Profile, url: String) -> Profile {
+        guard let index = profiles.firstIndex(where: { $0.id == profile.id }) else { return profile }
+        profiles[index].lastVisitedUrl = url
+        if let existing = profiles[index].tabs.first(where: { $0.url.contains("browserleaks.com") && url.contains("browserleaks.com") }) {
+            profiles[index].activeTabId = existing.id
+        } else {
+            let tab = BrowserTab(url: url, title: "BrowserLeaks")
+            profiles[index].tabs.append(tab)
+            profiles[index].activeTabId = tab.id
+        }
+        saveProfiles()
+        return profiles[index]
+    }
+
     // MARK: - Dedicated Local History per Profile
 
     public func logHistory(profileId: UUID, url: String, title: String) {
@@ -1034,17 +1051,16 @@ public class ProfileManager: ObservableObject {
     }
 }
 
-// MARK: - Anti-Detect Engine (v3.2)
-/// Injects deterministic mathematical noise and hardware spoofing per profile.
-/// Guarantees that BrowserLeaks, CreepJS, and Whoer see distinct fingerprints
-/// for every single profile while preserving session stability across reloads.
+// MARK: - Anti-Detect Engine (v3.3)
+/// Injects deterministic per-profile fingerprint protection (Canvas 2D + WebGL,
+/// WebGL ReadPixels & Renderer, AudioContext, ClientRects/TextMetrics, Hardware Concurrency,
+/// MediaDevices, and WebRTC LAN/Proxy leak masking) at .atDocumentStart.
 public struct AntiDetectEngine {
     public static func script(for profile: Profile) -> String {
         let seed = profile.antiDetectSeed
         let chosenRenderer = profile.spoofedGpuRenderer
         let cores = profile.spoofedCores
-        let memory = [4, 6, 8][(seed >> 2) % 3]
-        let batteryLevel = String(format: "%.2f", 0.65 + Double(seed % 30) * 0.01)
+        let hasProxy = !profile.proxy.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
 
         return """
         (function() {
@@ -1055,128 +1071,282 @@ public struct AntiDetectEngine {
             const SEED = \(seed);
             const TARGET_RENDERER = '\(chosenRenderer)';
             const TARGET_CORES = \(cores);
-            const TARGET_MEMORY = \(memory);
-            const TARGET_BATTERY = \(batteryLevel);
+            const HAS_PROXY = \(hasProxy ? "true" : "false");
 
-            // 1. CANVAS FINGERPRINT NOISE (getImageData + toDataURL + toBlob)
+            function detHash(a, b) {
+                let x = ((a ^ Math.imul(b | 0, 0x9e3779b1)) >>> 0);
+                x = Math.imul(x ^ (x >>> 16), 0x85ebca6b) >>> 0;
+                x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35) >>> 0;
+                return (x ^ (x >>> 16)) >>> 0;
+            }
+
+            function perturbPixelBytes(d) {
+                if (!d || d.length < 4) return;
+                const totalPixels = (d.length / 4) | 0;
+                const step = Math.max(1, Math.floor(totalPixels / 1024)) * 4;
+                for (let i = 0; i < d.length; i += step) {
+                    if (d[i + 3] === 0) continue;
+                    const h = detHash(SEED, i);
+                    const ch = h % 3;
+                    const bit = ((h >>> 3) % 3) + 1;
+                    const idx = i + ch;
+                    d[idx] = d[idx] > 127 ? (d[idx] - bit) : (d[idx] + bit);
+                }
+            }
+
+            // 1. CANVAS 2D & WEBGL FINGERPRINT PROTECTION
             try {
-                if (window.CanvasRenderingContext2D) {
-                    const origGetImageData = CanvasRenderingContext2D.prototype.getImageData;
-                    CanvasRenderingContext2D.prototype.getImageData = function(sx, sy, sw, sh) {
-                        const imgData = origGetImageData.apply(this, arguments);
-                        const d = imgData.data;
-                        const len = d.length;
-                        for (let i = 0; i < len; i += 16) {
-                            const delta = ((SEED ^ i) % 3) - 1;
-                            d[i] = Math.min(255, Math.max(0, d[i] + delta));
-                        }
-                        return imgData;
-                    };
+                const origGetContext = HTMLCanvasElement.prototype.getContext;
+                HTMLCanvasElement.prototype.getContext = function(type, attrs) {
+                    if (type === 'webgl' || type === 'webgl2' || type === 'experimental-webgl') {
+                        const nextAttrs = Object.assign({}, attrs || {}, { preserveDrawingBuffer: true });
+                        return origGetContext.call(this, type, nextAttrs);
+                    }
+                    return origGetContext.apply(this, arguments);
+                };
+
+                const origGetImageData = CanvasRenderingContext2D.prototype.getImageData;
+                CanvasRenderingContext2D.prototype.getImageData = function(sx, sy, sw, sh) {
+                    const imgData = origGetImageData.apply(this, arguments);
+                    try { perturbPixelBytes(imgData.data); } catch(e) {}
+                    return imgData;
+                };
+
+                function makePerturbedCopy(canvas) {
+                    const copy = document.createElement('canvas');
+                    copy.width = canvas.width;
+                    copy.height = canvas.height;
+                    const c2d = origGetContext.call(copy, '2d');
+                    if (!c2d) return null;
+                    c2d.drawImage(canvas, 0, 0);
+                    const img = origGetImageData.call(c2d, 0, 0, copy.width, copy.height);
+                    perturbPixelBytes(img.data);
+                    c2d.putImageData(img, 0, 0);
+                    return copy;
                 }
 
-                if (window.HTMLCanvasElement) {
-                    const origToDataURL = HTMLCanvasElement.prototype.toDataURL;
-                    HTMLCanvasElement.prototype.toDataURL = function() {
+                const origToDataURL = HTMLCanvasElement.prototype.toDataURL;
+                HTMLCanvasElement.prototype.toDataURL = function() {
+                    if (this.width > 0 && this.height > 0) {
                         try {
-                            const ctx = this.getContext('2d');
-                            if (ctx && this.width > 0 && this.height > 0) {
-                                const w = Math.min(this.width, 10);
-                                const h = Math.min(this.height, 10);
-                                const img = CanvasRenderingContext2D.prototype.getImageData.call(ctx, 0, 0, w, h);
-                                img.data[0] = (img.data[0] ^ (SEED & 0x01));
-                                ctx.putImageData(img, 0, 0);
-                            }
+                            const copy = makePerturbedCopy(this);
+                            if (copy) return origToDataURL.apply(copy, arguments);
                         } catch(e) {}
-                        return origToDataURL.apply(this, arguments);
-                    };
+                    }
+                    return origToDataURL.apply(this, arguments);
+                };
 
-                    const origToBlob = HTMLCanvasElement.prototype.toBlob;
-                    HTMLCanvasElement.prototype.toBlob = function(callback, type, quality) {
+                const origToBlob = HTMLCanvasElement.prototype.toBlob;
+                HTMLCanvasElement.prototype.toBlob = function() {
+                    if (this.width > 0 && this.height > 0) {
                         try {
-                            const ctx = this.getContext('2d');
-                            if (ctx && this.width > 0 && this.height > 0) {
-                                const w = Math.min(this.width, 10);
-                                const h = Math.min(this.height, 10);
-                                const img = CanvasRenderingContext2D.prototype.getImageData.call(ctx, 0, 0, w, h);
-                                img.data[0] = (img.data[0] ^ (SEED & 0x01));
-                                ctx.putImageData(img, 0, 0);
-                            }
+                            const copy = makePerturbedCopy(this);
+                            if (copy) return origToBlob.apply(copy, arguments);
                         } catch(e) {}
-                        return origToBlob.apply(this, arguments);
-                    };
-                }
+                    }
+                    return origToBlob.apply(this, arguments);
+                };
             } catch(e) {}
 
-            // 2. AUDIO FINGERPRINT NOISE (AudioBuffer + AnalyserNode)
-            try {
-                if (window.AudioBuffer) {
-                    const origGetChannelData = AudioBuffer.prototype.getChannelData;
-                    AudioBuffer.prototype.getChannelData = function(channel) {
-                        const buffer = origGetChannelData.apply(this, arguments);
-                        const noise = ((SEED % 7) + 1) * 0.0000001;
-                        for (let i = 0; i < buffer.length; i += 25) {
-                            buffer[i] += Math.sin(i + SEED) * noise;
-                        }
-                        return buffer;
-                    };
-                }
-                if (window.AnalyserNode) {
-                    const origGetFloat = AnalyserNode.prototype.getFloatFrequencyData;
-                    AnalyserNode.prototype.getFloatFrequencyData = function(array) {
-                        origGetFloat.apply(this, arguments);
-                        const noise = ((SEED % 5) + 1) * 0.0001;
-                        for (let i = 0; i < array.length; i += 10) {
-                            array[i] += noise;
-                        }
-                    };
-                }
-            } catch(e) {}
-
-            // 3. WEBGL SPOOFING (UNMASKED_VENDOR_WEBGL + UNMASKED_RENDERER_WEBGL)
+            // 2. WEBGL PARAMETERS & READPIXELS PROTECTION
             try {
                 function hookGL(proto) {
                     if (!proto) return;
                     const origGetParam = proto.getParameter;
                     proto.getParameter = function(param) {
-                        if (param === 0x9245) return 'Apple Inc.'; // UNMASKED_VENDOR_WEBGL
-                        if (param === 0x9246) return TARGET_RENDERER; // UNMASKED_RENDERER_WEBGL
-                        if (param === 0x1F00) return 'WebKit'; // VENDOR
-                        if (param === 0x1F01) return 'WebKit WebGL'; // RENDERER
+                        if (param === 0x9245) return 'Apple Inc.';
+                        if (param === 0x9246) return TARGET_RENDERER;
+                        if (param === 0x1F00) return 'WebKit';
+                        if (param === 0x1F01) return 'WebKit WebGL';
                         return origGetParam.apply(this, arguments);
                     };
+
+                    if (proto.readPixels) {
+                        const origReadPixels = proto.readPixels;
+                        proto.readPixels = function(x, y, w, h, format, type, pixels) {
+                            const res = origReadPixels.apply(this, arguments);
+                            try {
+                                if (pixels && pixels.length) {
+                                    perturbPixelBytes(pixels);
+                                }
+                            } catch(e) {}
+                            return res;
+                        };
+                    }
                 }
                 if (window.WebGLRenderingContext) hookGL(WebGLRenderingContext.prototype);
                 if (window.WebGL2RenderingContext) hookGL(WebGL2RenderingContext.prototype);
             } catch(e) {}
 
-            // 4. HARDWARE CONCURRENCY & MEMORY
+            // 3. AUDIO FINGERPRINT PROTECTION (WeakSet prevents double-mutation)
             try {
-                Object.defineProperty(navigator, 'hardwareConcurrency', {
+                const patchedAudio = new WeakSet();
+                function applyAudioNoise(arr, channelOffset) {
+                    if (!arr || !arr.length) return;
+                    const step = Math.max(1, Math.floor(arr.length / 512));
+                    for (let i = 0; i < arr.length; i += step) {
+                        const h = detHash(SEED + (channelOffset || 0), i);
+                        const delta = ((h % 199) - 99) * 0.00000001;
+                        arr[i] += delta;
+                    }
+                }
+
+                if (window.AudioBuffer) {
+                    const origGetChannelData = AudioBuffer.prototype.getChannelData;
+                    AudioBuffer.prototype.getChannelData = function(channel) {
+                        const buffer = origGetChannelData.apply(this, arguments);
+                        if (!patchedAudio.has(this)) {
+                            patchedAudio.add(this);
+                            applyAudioNoise(buffer, channel);
+                        }
+                        return buffer;
+                    };
+
+                    if (AudioBuffer.prototype.copyFromChannel) {
+                        const origCopy = AudioBuffer.prototype.copyFromChannel;
+                        AudioBuffer.prototype.copyFromChannel = function(dest, channelNumber, startInChannel) {
+                            origCopy.apply(this, arguments);
+                            if (!patchedAudio.has(this)) {
+                                applyAudioNoise(dest, (channelNumber || 0) + (startInChannel || 0));
+                            }
+                        };
+                    }
+                }
+
+                if (window.AnalyserNode && AnalyserNode.prototype.getFloatFrequencyData) {
+                    const origGetFloat = AnalyserNode.prototype.getFloatFrequencyData;
+                    AnalyserNode.prototype.getFloatFrequencyData = function(array) {
+                        origGetFloat.apply(this, arguments);
+                        applyAudioNoise(array, 7);
+                    };
+                }
+            } catch(e) {}
+
+            // 4. CLIENTRECTS & TEXTMETRICS (FONTS) PROTECTION
+            try {
+                function jitterRect(rect) {
+                    if (!rect || (rect.width === 0 && rect.height === 0)) return rect;
+                    const key = Math.round(rect.width * 100) ^ Math.round(rect.height * 100);
+                    const off = ((detHash(SEED, key) % 89) + 11) * 0.00001;
+                    return new DOMRect(rect.x + off, rect.y + off, rect.width + off, rect.height + off);
+                }
+
+                const origElemRect = Element.prototype.getBoundingClientRect;
+                Element.prototype.getBoundingClientRect = function() {
+                    return jitterRect(origElemRect.apply(this, arguments));
+                };
+
+                if (window.Range && Range.prototype.getBoundingClientRect) {
+                    const origRangeRect = Range.prototype.getBoundingClientRect;
+                    Range.prototype.getBoundingClientRect = function() {
+                        return jitterRect(origRangeRect.apply(this, arguments));
+                    };
+                }
+
+                if (window.CanvasRenderingContext2D && CanvasRenderingContext2D.prototype.measureText) {
+                    const origMeasure = CanvasRenderingContext2D.prototype.measureText;
+                    CanvasRenderingContext2D.prototype.measureText = function(text) {
+                        const m = origMeasure.apply(this, arguments);
+                        try {
+                            const key = String(text || '').length * 31;
+                            const off = ((detHash(SEED, key) % 73) + 7) * 0.00001;
+                            Object.defineProperty(m, 'width', { value: m.width + off, configurable: true });
+                        } catch(e) {}
+                        return m;
+                    };
+                }
+            } catch(e) {}
+
+            // 5. HARDWARE CONCURRENCY (iOS Safari natural range: 4, 6, 8)
+            try {
+                Object.defineProperty(Navigator.prototype, 'hardwareConcurrency', {
                     get: () => TARGET_CORES,
                     configurable: true,
                     enumerable: true
                 });
             } catch(e) {}
+
+            // 6. WEBRTC PRIVATE LAN / PROXY LEAK PROTECTION
             try {
-                Object.defineProperty(navigator, 'deviceMemory', {
-                    get: () => TARGET_MEMORY,
-                    configurable: true,
-                    enumerable: true
-                });
+                function cleanSdp(sdp) {
+                    if (!sdp) return sdp;
+                    return sdp.split('\\r\\n').filter(function(line) {
+                        if (line.indexOf('a=candidate:') !== 0) return true;
+                        if (HAS_PROXY && line.indexOf(' typ relay') === -1) return false;
+                        if (/\\b(192\\.168\\.|10\\.|172\\.(1[6-9]|2[0-9]|3[0-1])\\.)/.test(line)) return false;
+                        return true;
+                    }).join('\\r\\n');
+                }
+
+                function shouldBlockCandidate(cand) {
+                    if (!cand || !cand.candidate) return false;
+                    const c = cand.candidate;
+                    if (HAS_PROXY && c.indexOf(' typ relay') === -1) return true;
+                    if (/\\b(192\\.168\\.|10\\.|172\\.(1[6-9]|2[0-9]|3[0-1])\\.)/.test(c)) return true;
+                    return false;
+                }
+
+                const OrigPC = window.RTCPeerConnection || window.webkitRTCPeerConnection;
+                if (OrigPC) {
+                    const WrappedPC = function(config, constraints) {
+                        const nextConfig = Object.assign({}, config || {});
+                        if (HAS_PROXY) {
+                            nextConfig.iceTransportPolicy = 'relay';
+                        }
+                        const pc = new OrigPC(nextConfig, constraints);
+                        const origAddListener = pc.addEventListener.bind(pc);
+                        pc.addEventListener = function(type, listener, options) {
+                            if (type === 'icecandidate' && typeof listener === 'function') {
+                                return origAddListener(type, function(ev) {
+                                    if (ev && ev.candidate && shouldBlockCandidate(ev.candidate)) return;
+                                    return listener.call(this, ev);
+                                }, options);
+                            }
+                            return origAddListener(type, listener, options);
+                        };
+                        let userOnIce = null;
+                        Object.defineProperty(pc, 'onicecandidate', {
+                            get: () => userOnIce,
+                            set: (fn) => {
+                                userOnIce = fn;
+                                origAddListener('icecandidate', function(ev) {
+                                    if (ev && ev.candidate && shouldBlockCandidate(ev.candidate)) return;
+                                    if (typeof fn === 'function') fn.call(this, ev);
+                                });
+                            },
+                            configurable: true
+                        });
+                        const origCreateOffer = pc.createOffer.bind(pc);
+                        pc.createOffer = function() {
+                            return origCreateOffer.apply(this, arguments).then(function(offer) {
+                                if (offer && offer.sdp) offer.sdp = cleanSdp(offer.sdp);
+                                return offer;
+                            });
+                        };
+                        return pc;
+                    };
+                    WrappedPC.prototype = OrigPC.prototype;
+                    if (window.RTCPeerConnection) window.RTCPeerConnection = WrappedPC;
+                    if (window.webkitRTCPeerConnection) window.webkitRTCPeerConnection = WrappedPC;
+                }
             } catch(e) {}
 
-            // 5. BATTERY API
+            // 7. MEDIADEVICES HASH ISOLATION
             try {
-                if (navigator.getBattery) {
-                    navigator.getBattery = function() {
-                        return Promise.resolve({
-                            charging: true,
-                            chargingTime: 0,
-                            dischargingTime: Infinity,
-                            level: parseFloat(TARGET_BATTERY),
-                            addEventListener: function() {},
-                            removeEventListener: function() {},
-                            dispatchEvent: function() { return true; }
+                if (navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) {
+                    const origEnum = navigator.mediaDevices.enumerateDevices.bind(navigator.mediaDevices);
+                    navigator.mediaDevices.enumerateDevices = function() {
+                        return origEnum().then(function(list) {
+                            return list.map(function(d, idx) {
+                                const h1 = detHash(SEED, idx + 11).toString(16).padStart(8, '0');
+                                const h2 = detHash(SEED, idx + 97).toString(16).padStart(8, '0');
+                                return {
+                                    deviceId: d.deviceId ? (h1 + h2 + h1 + h2) : '',
+                                    kind: d.kind,
+                                    label: d.label,
+                                    groupId: d.groupId ? (h2 + h1) : ''
+                                };
+                            });
                         });
                     };
                 }

@@ -96,88 +96,127 @@ public struct GridView: View {
             .ignoresSafeArea()
             
             VStack(spacing: 0) {
-                // Top Header Bar
-                HStack(alignment: .center, spacing: 10) {
+                // Top Header Bar (Single-line Chrome-inspired clean header)
+                HStack(alignment: .center, spacing: 8) {
                     HStack(spacing: 8) {
                         ZStack {
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            RoundedRectangle(cornerRadius: 11, style: .continuous)
                                 .fill(LinearGradient(colors: [Color.blue, Color.purple], startPoint: .topLeading, endPoint: .bottomTrailing))
-                                .frame(width: 36, height: 36)
-                                .shadow(color: Color.blue.opacity(0.3), radius: 4, x: 0, y: 2)
+                                .frame(width: 34, height: 34)
+                                .shadow(color: Color.blue.opacity(0.25), radius: 3, x: 0, y: 2)
                             Image(systemName: "shield.checkered")
-                                .font(.system(size: 20, weight: .bold))
+                                .font(.system(size: 18, weight: .bold))
                                 .foregroundColor(.white)
                         }
+                        .fixedSize()
                         
                         VStack(alignment: .leading, spacing: 1) {
-                            HStack(spacing: 6) {
+                            HStack(spacing: 5) {
                                 Text("OCS Browser")
-                                    .font(.system(size: 19, weight: .bold))
+                                    .font(.system(size: 17, weight: .bold))
                                     .foregroundColor(Color(red: 0.1, green: 0.1, blue: 0.15))
-                                Text("v3.2 PRO")
+                                    .lineLimit(1)
+                                    .fixedSize()
+                                Text("v3.3")
                                     .font(.system(size: 9, weight: .heavy))
                                     .foregroundColor(.white)
                                     .padding(.horizontal, 5)
                                     .padding(.vertical, 2)
                                     .background(LinearGradient(colors: [Color.blue, Color.purple], startPoint: .leading, endPoint: .trailing))
                                     .clipShape(Capsule())
+                                    .fixedSize()
                             }
-                            Text("Hệ thống Anti-Detect & Cách ly Profile")
+                            Text("Anti-Detect • Cách ly Profile")
                                 .font(.system(size: 10, weight: .medium))
                                 .foregroundColor(.gray)
+                                .lineLimit(1)
                         }
                     }
                     
-                    Spacer()
+                    Spacer(minLength: 4)
                     
                     // Server LAN Sync Pill
                     Button(action: { fastSyncServer() }) {
                         HStack(spacing: 4) {
                             Circle()
                                 .fill(manager.settings.localServerIP.isEmpty ? Color.gray : Color.green)
-                                .frame(width: 7, height: 7)
+                                .frame(width: 6, height: 6)
                             Image(systemName: "bolt.fill")
                                 .font(.system(size: 10))
-                            Text(isSyncingServer ? "Đang sync..." : (manager.settings.localServerIP.isEmpty ? "Server LAN" : "Sync LAN"))
+                            Text(isSyncingServer ? "Sync..." : (manager.settings.localServerIP.isEmpty ? "LAN" : "Sync"))
                                 .font(.system(size: 11, weight: .bold))
+                                .lineLimit(1)
                         }
                         .foregroundColor(manager.settings.localServerIP.isEmpty ? .gray : .green)
-                        .padding(.horizontal, 10)
+                        .padding(.horizontal, 9)
                         .padding(.vertical, 6)
                         .background(Color.white)
                         .clipShape(Capsule())
                         .shadow(color: .black.opacity(0.04), radius: 2)
+                        .fixedSize()
                     }
                     .disabled(isSyncingServer)
                     
                     // Settings Button
                     Button(action: { showingSettingsSheet = true }) {
                         Image(systemName: "gearshape.fill")
-                            .font(.system(size: 16))
+                            .font(.system(size: 15))
                             .foregroundColor(Color(red: 0.2, green: 0.2, blue: 0.25))
                             .padding(8)
                             .background(Color.white)
                             .clipShape(Circle())
                             .shadow(color: .black.opacity(0.04), radius: 2)
                     }
+                    .fixedSize()
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 10)
                 .padding(.bottom, 8)
                 
-                // Smart Analytics & Control Deck
-                VStack(spacing: 8) {
-                    HStack(spacing: 8) {
-                        // Stat 1: Total Profiles
-                        statPill(icon: "person.2.fill", title: "\(manager.profiles.count) Profile", color: .blue)
-                        // Stat 2: Anti-Detect Shield
-                        statPill(icon: "shield.fill", title: "Chống Leak: 100%", color: .purple)
-                        // Stat 3: Active count
-                        statPill(icon: "dot.radiowaves.left.and.right", title: "\(manager.activeCount) Đang chạy", color: .green)
-                        Spacer()
+                // Chrome-Style Capsule Search Bar
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundColor(.gray)
+                    TextField(
+                        "",
+                        text: $manager.searchText,
+                        prompt: Text("Tìm kiếm profile, proxy, ghi chú...").foregroundColor(.gray)
+                    )
+                    .font(.system(size: 14))
+                    .foregroundColor(Color(red: 0.08, green: 0.08, blue: 0.12))
+                    .tint(.blue)
+                    .autocapitalization(.none)
+                    .disableAutocorrection(true)
+                    if !manager.searchText.isEmpty {
+                        Button(action: { manager.searchText = "" }) {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 14))
+                                .foregroundColor(.gray)
+                        }
                     }
-                    
-                    // Quick Action Row
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(Color.white)
+                .clipShape(Capsule())
+                .shadow(color: .black.opacity(0.05), radius: 4, x: 0, y: 2)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 10)
+
+                // Smart Stats & Horizontal Action Deck (zero wrapping)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        statPill(icon: "person.2.fill", title: "\(manager.profiles.count) Profile", color: .blue)
+                        statPill(icon: "shield.fill", title: "Anti-Detect: Bật", color: .purple)
+                        let proxyCount = manager.profiles.filter { !$0.proxy.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.count
+                        statPill(icon: "network", title: "\(proxyCount) Có Proxy", color: .green)
+                    }
+                    .padding(.horizontal, 16)
+                }
+                .padding(.bottom, 8)
+
+                ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         Button(action: { showingAddSheet = true }) {
                             HStack(spacing: 4) {
@@ -185,25 +224,29 @@ public struct GridView: View {
                                 Text("Tạo 1")
                             }
                             .font(.system(size: 11, weight: .bold))
+                            .lineLimit(1)
                             .foregroundColor(.white)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 7)
                             .background(LinearGradient(colors: [Color.blue, Color.cyan], startPoint: .leading, endPoint: .trailing))
                             .clipShape(Capsule())
+                            .fixedSize()
                         }
 
                         Button(action: { showingBatchSheet = true }) {
                             HStack(spacing: 4) {
                                 Image(systemName: "square.stack.3d.up.fill")
-                                Text("Tạo Nhiều")
+                                Text("Tạo nhiều")
                             }
                             .font(.system(size: 11, weight: .semibold))
+                            .lineLimit(1)
                             .foregroundColor(.blue)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 7)
                             .background(Color.white)
                             .clipShape(Capsule())
                             .shadow(color: .black.opacity(0.03), radius: 2)
+                            .fixedSize()
                         }
 
                         Button(action: { runProxyCheckAll() }) {
@@ -212,70 +255,68 @@ public struct GridView: View {
                                 Text(isCheckingProxies ? "Đang check..." : "Check Proxy")
                             }
                             .font(.system(size: 11, weight: .semibold))
+                            .lineLimit(1)
                             .foregroundColor(.purple)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 7)
                             .background(Color.white)
                             .clipShape(Capsule())
                             .shadow(color: .black.opacity(0.03), radius: 2)
+                            .fixedSize()
                         }
                         .disabled(isCheckingProxies)
 
-                        Button(action: { refreshAllStatuses() }) {
-                            Image(systemName: "arrow.clockwise")
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundColor(.blue)
-                                .padding(7)
-                                .background(Color.white)
-                                .clipShape(Circle())
-                                .shadow(color: .black.opacity(0.03), radius: 2)
-                        }
-
-                        Spacer()
-
-                        // Layout toggle: 2-column Pro vs 4-column Compact
                         Button(action: { withAnimation { isProCardLayout.toggle() } }) {
                             HStack(spacing: 4) {
                                 Image(systemName: isProCardLayout ? "rectangle.grid.2x2.fill" : "square.grid.4x3.fill")
-                                    .font(.system(size: 12))
-                                Text(isProCardLayout ? "Thẻ Pro" : "Gọn")
-                                    .font(.system(size: 11, weight: .semibold))
+                                Text(isProCardLayout ? "Thẻ Pro" : "Lưới gọn")
                             }
-                            .foregroundColor(.black.opacity(0.7))
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 6)
+                            .font(.system(size: 11, weight: .semibold))
+                            .lineLimit(1)
+                            .foregroundColor(.black.opacity(0.75))
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 7)
                             .background(Color.white)
                             .clipShape(Capsule())
                             .shadow(color: .black.opacity(0.03), radius: 2)
+                            .fixedSize()
                         }
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 8)
 
-                // Search Bar
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 14))
-                        .foregroundColor(.gray)
-                    TextField("Tìm kiếm tên profile, proxy, ghi chú...", text: $manager.searchText)
-                        .font(.system(size: 13))
-                        .foregroundColor(Color(red: 0.08, green: 0.08, blue: 0.12))
-                        .autocapitalization(.none)
-                        .disableAutocorrection(true)
-                    if !manager.searchText.isEmpty {
-                        Button(action: { manager.searchText = "" }) {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.system(size: 13))
-                                .foregroundColor(.gray)
+                        Button(action: { showingImporter = true }) {
+                            HStack(spacing: 4) {
+                                Image(systemName: "square.and.arrow.down")
+                                Text("Nhập")
+                            }
+                            .font(.system(size: 11, weight: .semibold))
+                            .lineLimit(1)
+                            .foregroundColor(.green)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 7)
+                            .background(Color.white)
+                            .clipShape(Capsule())
+                            .shadow(color: .black.opacity(0.03), radius: 2)
+                            .fixedSize()
                         }
+
+                        Button(action: { refreshAllStatuses() }) {
+                            HStack(spacing: 4) {
+                                Image(systemName: "arrow.clockwise")
+                                Text(isRefreshingAll ? "..." : "Làm mới")
+                            }
+                            .font(.system(size: 11, weight: .semibold))
+                            .lineLimit(1)
+                            .foregroundColor(.blue)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 7)
+                            .background(Color.white)
+                            .clipShape(Capsule())
+                            .shadow(color: .black.opacity(0.03), radius: 2)
+                            .fixedSize()
+                        }
+                        .disabled(isRefreshingAll)
                     }
+                    .padding(.horizontal, 16)
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(Color.white)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .padding(.horizontal, 16)
                 .padding(.bottom, 8)
 
                 // Filter Chips Row
@@ -293,7 +334,7 @@ public struct GridView: View {
                                 onlyWithProxy = false
                             }
                         }
-                        filterChip(title: "Chưa Đăng Nhập", icon: "exclamationmark.circle", isActive: onlyNotLoggedIn) {
+                        filterChip(title: "Chưa ĐN", icon: "exclamationmark.circle", isActive: onlyNotLoggedIn) {
                             typeFilter = nil
                             onlyNotLoggedIn = true
                             onlyWithProxy = false
@@ -324,9 +365,7 @@ public struct GridView: View {
                                             activeProfileForBrowser = profile
                                         },
                                         onLeakCheck: {
-                                            var target = profile
-                                            target.lastVisitedUrl = "https://browserleaks.com/canvas"
-                                            manager.updateProfile(target)
+                                            let target = manager.openUrlInProfile(profile, url: "https://browserleaks.com/canvas")
                                             activeProfileForBrowser = target
                                         },
                                         onLongPress: {
@@ -335,9 +374,7 @@ public struct GridView: View {
                                     )
                                     .contextMenu {
                                         Button(action: {
-                                            var target = profile
-                                            target.lastVisitedUrl = "https://browserleaks.com/canvas"
-                                            manager.updateProfile(target)
+                                            let target = manager.openUrlInProfile(profile, url: "https://browserleaks.com/canvas")
                                             activeProfileForBrowser = target
                                         }) {
                                             Label("Kiểm tra Fingerprint (BrowserLeaks)", systemImage: "shield.checkered")
@@ -374,9 +411,7 @@ public struct GridView: View {
                                     )
                                     .contextMenu {
                                         Button(action: {
-                                            var target = profile
-                                            target.lastVisitedUrl = "https://browserleaks.com/canvas"
-                                            manager.updateProfile(target)
+                                            let target = manager.openUrlInProfile(profile, url: "https://browserleaks.com/canvas")
                                             activeProfileForBrowser = target
                                         }) {
                                             Label("Kiểm tra Fingerprint (BrowserLeaks)", systemImage: "shield.checkered")
@@ -546,12 +581,14 @@ public struct GridView: View {
                 .font(.system(size: 10))
             Text(title)
                 .font(.system(size: 11, weight: .semibold))
+                .lineLimit(1)
         }
         .foregroundColor(color)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 5)
         .background(color.opacity(0.1))
         .clipShape(Capsule())
+        .fixedSize()
     }
 
     private func filterChip(title: String, icon: String, isActive: Bool, action: @escaping () -> Void) -> some View {
@@ -561,6 +598,7 @@ public struct GridView: View {
                     .font(.system(size: 10))
                 Text(title)
                     .font(.system(size: 11, weight: .semibold))
+                    .lineLimit(1)
             }
             .foregroundColor(isActive ? .white : .black.opacity(0.75))
             .padding(.horizontal, 10)
@@ -568,6 +606,7 @@ public struct GridView: View {
             .background(isActive ? Color.blue : Color.white)
             .clipShape(Capsule())
             .shadow(color: .black.opacity(0.03), radius: 2)
+            .fixedSize()
         }
     }
 

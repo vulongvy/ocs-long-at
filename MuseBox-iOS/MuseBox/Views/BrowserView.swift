@@ -41,15 +41,8 @@ public struct BrowserView: View {
     @State private var pendingShortcutAction: ShortcutFollowUp? = nil
 
     enum ShortcutFollowUp {
-        case history, bookmarks, profileDetail, backup, backToList, savePDF, snapshotPage, downloads, incognito
+        case history, bookmarks, profileDetail, backup, backToList, savePDF, snapshotPage, downloads, incognito, findInPage, reloadPage, toggleBookmark, clearData
     }
-
-    // Quick services requested by the user
-    private let targetServices = [
-        (name: "Muse.ai", url: "https://muse.ai", icon: "waveform.circle.fill", color: Color.purple),
-        (name: "Facebook", url: "https://m.facebook.com", icon: "bubble.left.and.bubble.right.fill", color: Color.blue),
-        (name: "YouTube", url: "https://m.youtube.com", icon: "play.rectangle.fill", color: Color.red)
-    ]
 
     public init(manager: ProfileManager, currentProfile: Binding<Profile>) {
         self.manager = manager
@@ -85,7 +78,6 @@ public struct BrowserView: View {
     public var body: some View {
         VStack(spacing: 0) {
             topBar
-            addressBar
 
             // Loading Progress Bar
             if isLoading {
@@ -153,6 +145,7 @@ public struct BrowserView: View {
             BrowserShortcutGridSheet(
                 manager: manager,
                 profile: liveProfile,
+                isBookmarked: currentPageBookmarked,
                 onOpenService: { url in navigateToUrlString(url) },
                 onNewTab: { createNewTab() },
                 onToggleDesktopMode: { toggleDesktopMode() },
@@ -237,6 +230,16 @@ public struct BrowserView: View {
         case .snapshotPage: savePageSnapshot()
         case .downloads: showingDownloadsSheet = true
         case .incognito: showingIncognitoSheet = true
+        case .findInPage: withAnimation { showingFindBar = true }
+        case .reloadPage: activeWebView?.reload()
+        case .toggleBookmark: toggleBookmarkForCurrentPage()
+        case .clearData:
+            Task {
+                await manager.clearData(for: currentProfile)
+                webViewGeneration += 1
+                alertMessage = "Đã dọn sạch Cookie, Cache và Session của \(currentProfile.name)!"
+                showingActionAlert = true
+            }
         }
     }
 
@@ -318,32 +321,63 @@ public struct BrowserView: View {
         manager.updateProfile(updated)
     }
 
-    // MARK: - Bars
+    // MARK: - Bars (Chrome iOS Layout)
 
     private var topBar: some View {
         HStack(spacing: 8) {
-            // v3.1: shortcut grid menu, top-LEFT corner
-            Button(action: { showingShortcutSheet = true }) {
-                Image(systemName: "square.grid.2x2")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundColor(.black.opacity(0.75))
-                    .padding(6)
-                    .background(Color.black.opacity(0.06))
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-            }
-
+            // Back to Profiles Grid
             Button(action: { dismiss() }) {
-                HStack(spacing: 4) {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 16, weight: .bold))
-                    Text("Quay lại")
-                        .font(.system(size: 14))
-                }
-                .foregroundColor(.blue)
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundColor(.blue)
+                    .frame(width: 32, height: 32)
+                    .background(Color.black.opacity(0.05))
+                    .clipShape(Circle())
             }
+            .fixedSize()
 
-            Spacer()
+            // Chrome-Style Capsule Omnibox
+            HStack(spacing: 6) {
+                Image(systemName: "lock.shield.fill")
+                    .font(.system(size: 12))
+                    .foregroundColor(.green)
 
+                TextField(
+                    "",
+                    text: $urlString,
+                    prompt: Text("Tìm kiếm hoặc nhập URL").foregroundColor(.gray)
+                )
+                .onSubmit {
+                    navigateToUrlString(urlString)
+                }
+                .font(.system(size: 13, weight: .medium))
+                .foregroundColor(Color(red: 0.08, green: 0.08, blue: 0.12))
+                .tint(.blue)
+                .autocapitalization(.none)
+                .disableAutocorrection(true)
+                .keyboardType(.URL)
+
+                if !urlString.isEmpty {
+                    Button(action: { urlString = "" }) {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 13))
+                            .foregroundColor(.gray)
+                    }
+                }
+
+                Button(action: { activeWebView?.reload() }) {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(.black.opacity(0.65))
+                }
+            }
+            .padding(.horizontal, 11)
+            .padding(.vertical, 8)
+            .background(Color(red: 0.94, green: 0.95, blue: 0.97))
+            .clipShape(Capsule())
+            .layoutPriority(1)
+
+            // Compact Profile Switcher Pill (single line, never wraps vertically)
             Menu {
                 Section("Đổi nhanh Profile") {
                     ForEach(manager.profiles) { profile in
@@ -373,215 +407,113 @@ public struct BrowserView: View {
                     }
                 }
             } label: {
-                HStack(spacing: 6) {
+                HStack(spacing: 4) {
                     Circle()
                         .fill(Color.green)
-                        .frame(width: 8, height: 8)
+                        .frame(width: 7, height: 7)
                     Text(currentProfile.name)
-                        .font(.system(size: 14, weight: .bold))
+                        .font(.system(size: 12, weight: .bold))
                         .foregroundColor(.black.opacity(0.85))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(.system(size: 9, weight: .semibold))
                         .foregroundColor(.gray)
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 7)
                 .background(Color.black.opacity(0.06))
                 .clipShape(Capsule())
+                .frame(maxWidth: 96)
+                .fixedSize(horizontal: true, vertical: true)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(Color.white)
+    }
+
+    private var tabBar: some View {
+        HStack(spacing: 6) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(liveProfile.tabs) { tab in
+                        HStack(spacing: 5) {
+                            Button(action: {
+                                activeTabId = tab.id
+                                manager.setActiveTab(profileId: liveProfile.id, tabId: tab.id)
+                                urlString = tab.url
+                            }) {
+                                Text(tab.title.isEmpty ? (URL(string: tab.url)?.host ?? tab.url) : tab.title)
+                                    .font(.system(size: 11, weight: tab.id == activeTabId ? .bold : .medium))
+                                    .lineLimit(1)
+                                    .frame(maxWidth: 100)
+                                    .foregroundColor(tab.id == activeTabId ? .white : .black.opacity(0.75))
+                            }
+
+                            Button(action: {
+                                closeTab(tab)
+                            }) {
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 8, weight: .bold))
+                                    .foregroundColor(tab.id == activeTabId ? .white.opacity(0.9) : .gray)
+                            }
+                        }
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(tab.id == activeTabId ? Color.blue : Color.black.opacity(0.06))
+                        .clipShape(Capsule())
+                        .fixedSize()
+                    }
+                }
             }
 
-            // 1-Tap Anti-Detect Leak Check
+            // Quick Bookmark Star
+            Button(action: { toggleBookmarkForCurrentPage() }) {
+                Image(systemName: currentPageBookmarked ? "star.fill" : "star")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(currentPageBookmarked ? .orange : .black.opacity(0.65))
+                    .padding(5)
+            }
+            .fixedSize()
+
+            // 1-Tap Anti-Detect Leak Check Pill
             Button(action: {
                 navigateToUrlString("https://browserleaks.com/canvas")
             }) {
                 HStack(spacing: 3) {
                     Image(systemName: "shield.lefthalf.filled")
-                        .font(.system(size: 11, weight: .bold))
+                        .font(.system(size: 10, weight: .bold))
                     Text("#\(currentProfile.antiDetectSeedHex)")
                         .font(.system(size: 10, weight: .bold, design: .monospaced))
+                        .lineLimit(1)
                 }
                 .foregroundColor(.purple)
-                .padding(.horizontal, 6)
+                .padding(.horizontal, 7)
                 .padding(.vertical, 4)
                 .background(Color.purple.opacity(0.12))
                 .clipShape(Capsule())
-            }
-
-            Spacer()
-
-            // v3.1: bookmark star for the current page of the active tab
-            Button(action: { toggleBookmarkForCurrentPage() }) {
-                Image(systemName: currentPageBookmarked ? "star.fill" : "star")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(currentPageBookmarked ? .orange : .black.opacity(0.7))
-            }
-
-            // v3.1: this profile's bookmark list
-            Button(action: { showingBookmarksSheet = true }) {
-                Image(systemName: "bookmarks")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(.black.opacity(0.7))
-            }
-
-            // v3.1: this profile's browsing history
-            Button(action: { showingHistorySheet = true }) {
-                Image(systemName: "clock.arrow.circlepath")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(.black.opacity(0.7))
-            }
-
-            Button(action: {
-                withAnimation { showingFindBar.toggle() }
-            }) {
-                Image(systemName: "doc.text.magnifyingglass")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(.black.opacity(0.7))
-            }
-
-            // v3.1: downloads entry — badge shows how many files are
-            // currently downloading in any profile.
-            Button(action: { showingDownloadsSheet = true }) {
-                ZStack(alignment: .topTrailing) {
-                    Image(systemName: "arrow.down.circle")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundColor(.black.opacity(0.7))
-                    if downloadsManager.activeCount > 0 {
-                        Text("\(downloadsManager.activeCount)")
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundColor(.white)
-                            .padding(3)
-                            .background(Color.red)
-                            .clipShape(Circle())
-                            .offset(x: 7, y: -7)
-                    }
-                }
-            }
-
-            Button(action: {
-                activeWebView?.reload()
-            }) {
-                Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(.black.opacity(0.7))
+                .fixedSize()
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(Color.white)
-    }
-
-    private var addressBar: some View {
-        HStack(spacing: 8) {
-            HStack {
-                Image(systemName: "lock.shield.fill")
-                    .font(.system(size: 12))
-                    .foregroundColor(.green)
-
-                TextField("Nhập URL hoặc tìm kiếm...", text: $urlString, onCommit: {
-                    navigateToUrlString(urlString)
-                })
-                .font(.system(size: 13, weight: .medium))
-                .foregroundColor(Color(red: 0.08, green: 0.08, blue: 0.12))
-                .tint(.blue)
-                .autocapitalization(.none)
-                .disableAutocorrection(true)
-                .keyboardType(.URL)
-
-                if !urlString.isEmpty {
-                    Button(action: { urlString = "" }) {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 13))
-                            .foregroundColor(.gray)
-                    }
-                }
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .background(Color(red: 0.94, green: 0.94, blue: 0.96))
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-
-            Button(action: {
-                navigateToUrlString(urlString)
-            }) {
-                Text("Đi")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(.blue)
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.bottom, 6)
-        .background(Color.white)
-    }
-
-    private var tabBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(liveProfile.tabs) { tab in
-                    HStack(spacing: 6) {
-                        Button(action: {
-                            activeTabId = tab.id
-                            manager.setActiveTab(profileId: liveProfile.id, tabId: tab.id)
-                            urlString = tab.url
-                        }) {
-                            Text(tab.title.isEmpty ? (URL(string: tab.url)?.host ?? tab.url) : tab.title)
-                                .font(.system(size: 12, weight: tab.id == activeTabId ? .bold : .regular))
-                                .lineLimit(1)
-                                .frame(maxWidth: 110)
-                                .foregroundColor(tab.id == activeTabId ? .white : .black.opacity(0.75))
-                        }
-
-                        Button(action: {
-                            closeTab(tab)
-                        }) {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 9, weight: .bold))
-                                .foregroundColor(tab.id == activeTabId ? .white : .gray)
-                        }
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(tab.id == activeTabId ? Color.blue : Color.black.opacity(0.06))
-                    .clipShape(Capsule())
-                }
-
-                Button(action: { createNewTab() }) {
-                    Image(systemName: "plus")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundColor(.blue)
-                        .padding(7)
-                        .background(Color.blue.opacity(0.12))
-                        .clipShape(Circle())
-                }
-
-                // v3.1: tab overview (grid of all tabs of this profile)
-                Button(action: { showingTabOverview = true }) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "square.grid.2x2")
-                            .font(.system(size: 11, weight: .bold))
-                        Text("\(liveProfile.tabs.count)")
-                            .font(.system(size: 12, weight: .bold))
-                    }
-                    .foregroundColor(.blue)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 6)
-                    .background(Color.blue.opacity(0.12))
-                    .clipShape(Capsule())
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
         .background(Color.white)
     }
 
     private var findBar: some View {
         HStack(spacing: 8) {
-            TextField("Tìm trong trang...", text: $findText, onCommit: { runFind() })
-                .font(.system(size: 13))
-                .foregroundColor(Color(red: 0.08, green: 0.08, blue: 0.12))
-                .tint(.blue)
-                .autocapitalization(.none)
-                .disableAutocorrection(true)
+            TextField(
+                "",
+                text: $findText,
+                prompt: Text("Tìm trong trang...").foregroundColor(.gray)
+            )
+            .onSubmit { runFind() }
+            .font(.system(size: 13))
+            .foregroundColor(Color(red: 0.08, green: 0.08, blue: 0.12))
+            .tint(.blue)
+            .autocapitalization(.none)
+            .disableAutocorrection(true)
 
             if !findMessage.isEmpty {
                 Text(findMessage)
@@ -605,51 +537,71 @@ public struct BrowserView: View {
         .background(Color(red: 0.97, green: 0.97, blue: 0.99))
     }
 
+    // Exact Chrome iOS 5-Button Bottom Toolbar: [ ← ] [ → ] [ + ] [ □ N ] [ ••• ]
     private var bottomBar: some View {
-        HStack(spacing: 12) {
-            HStack(spacing: 16) {
-                Button(action: { activeWebView?.goBack() }) {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundColor(canGoBack ? .blue : .gray.opacity(0.4))
-                }
-                .disabled(!canGoBack)
-
-                Button(action: { activeWebView?.goForward() }) {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundColor(canGoForward ? .blue : .gray.opacity(0.4))
-                }
-                .disabled(!canGoForward)
+        HStack {
+            // Back
+            Button(action: { activeWebView?.goBack() }) {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundColor(canGoBack ? .black.opacity(0.8) : .gray.opacity(0.35))
+                    .frame(maxWidth: .infinity)
             }
-            .padding(.leading, 8)
+            .disabled(!canGoBack)
 
-            Spacer()
+            // Forward
+            Button(action: { activeWebView?.goForward() }) {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundColor(canGoForward ? .black.opacity(0.8) : .gray.opacity(0.35))
+                    .frame(maxWidth: .infinity)
+            }
+            .disabled(!canGoForward)
 
-            ForEach(targetServices, id: \.name) { service in
-                Button(action: {
-                    navigateToUrlString(service.url)
-                }) {
-                    HStack(spacing: 5) {
-                        Image(systemName: service.icon)
-                            .font(.system(size: 13))
-                        Text(service.name)
-                            .font(.system(size: 12, weight: .medium))
+            // New Tab (+) — Chrome center circle button
+            Button(action: { createNewTab() }) {
+                Image(systemName: "plus")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundColor(.black.opacity(0.85))
+                    .frame(width: 34, height: 34)
+                    .background(Color.black.opacity(0.08))
+                    .clipShape(Circle())
+            }
+            .frame(maxWidth: .infinity)
+
+            // Tab Overview [ N ] — Chrome square counter
+            Button(action: { showingTabOverview = true }) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .stroke(Color.black.opacity(0.75), lineWidth: 1.7)
+                        .frame(width: 22, height: 22)
+                    Text("\(liveProfile.tabs.count)")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(.black.opacity(0.85))
+                }
+                .frame(maxWidth: .infinity)
+            }
+
+            // Chrome More Menu (...)
+            Button(action: { showingShortcutSheet = true }) {
+                ZStack(alignment: .topTrailing) {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundColor(.black.opacity(0.8))
+                    if downloadsManager.activeCount > 0 {
+                        Circle()
+                            .fill(Color.red)
+                            .frame(width: 7, height: 7)
+                            .offset(x: 5, y: -5)
                     }
-                    .foregroundColor(service.color)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(service.color.opacity(0.1))
-                    .clipShape(Capsule())
                 }
+                .frame(maxWidth: .infinity)
             }
-
-            Spacer()
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 8)
         .padding(.vertical, 8)
         .background(Color.white)
-        .shadow(color: .black.opacity(0.04), radius: 3, y: -2)
+        .overlay(Divider(), alignment: .top)
     }
 
     // MARK: - Actions
@@ -987,17 +939,11 @@ struct TabWebViewRepresentable: UIViewRepresentable {
     }
 }
 
-// MARK: - Shortcut Grid Sheet (v3.1, top-left menu of the browser)
-//
-// One grid with two groups:
-//  - service destinations (loaded into the ACTIVE tab of this profile),
-//  - function tiles. Sheet-type functions (history, bookmarks, detail,
-//    backup, PDF, snapshot) cannot be presented from inside this sheet,
-//    so they are handed back via onFollowUp and BrowserView presents
-//    them from its own onDismiss.
+// MARK: - Chrome-Style Menu Sheet ([•••] bottom right)
 struct BrowserShortcutGridSheet: View {
     @ObservedObject var manager: ProfileManager
     let profile: Profile
+    let isBookmarked: Bool
     let onOpenService: (String) -> Void
     let onNewTab: () -> Void
     let onToggleDesktopMode: () -> Void
@@ -1011,6 +957,7 @@ struct BrowserShortcutGridSheet: View {
 
     init(manager: ProfileManager,
          profile: Profile,
+         isBookmarked: Bool,
          onOpenService: @escaping (String) -> Void,
          onNewTab: @escaping () -> Void,
          onToggleDesktopMode: @escaping () -> Void,
@@ -1018,6 +965,7 @@ struct BrowserShortcutGridSheet: View {
          onFollowUp: @escaping (BrowserView.ShortcutFollowUp) -> Void) {
         self.manager = manager
         self.profile = profile
+        self.isBookmarked = isBookmarked
         self.onOpenService = onOpenService
         self.onNewTab = onNewTab
         self.onToggleDesktopMode = onToggleDesktopMode
@@ -1034,15 +982,12 @@ struct BrowserShortcutGridSheet: View {
         let type: ProfileType?
     }
 
-    /// Services ordered so the one matching this profile's type is first
-    /// (and highlighted) — a YouTube profile sees YouTube up front.
     private var orderedServices: [Service] {
         let all: [Service] = [
             Service(name: "Facebook", url: "https://www.facebook.com", icon: "f.circle.fill", color: .blue, type: .facebook),
-            Service(name: "Zalo", url: "https://chat.zalo.me", icon: "message.fill", color: Color(red: 0.0, green: 0.41, blue: 1.0), type: .zalo),
             Service(name: "YouTube", url: "https://www.youtube.com", icon: "play.rectangle.fill", color: .red, type: .youtube),
-            Service(name: "Claude", url: "https://claude.ai", icon: "sparkles", color: Color(red: 0.85, green: 0.47, blue: 0.34), type: .claude),
-            Service(name: "Muse", url: "https://muse.ai", icon: "waveform.circle.fill", color: .purple, type: nil),
+            Service(name: "Zalo", url: "https://chat.zalo.me", icon: "message.fill", color: Color(red: 0.0, green: 0.41, blue: 1.0), type: .zalo),
+            Service(name: "Muse AI", url: "https://muse.ai", icon: "waveform.circle.fill", color: .purple, type: .claude),
             Service(name: "Gmail", url: "https://mail.google.com", icon: "envelope.fill", color: Color(red: 0.92, green: 0.26, blue: 0.21), type: .google),
             Service(name: "Google", url: "https://www.google.com", icon: "magnifyingglass.circle.fill", color: .gray, type: nil)
         ]
@@ -1056,161 +1001,231 @@ struct BrowserShortcutGridSheet: View {
         return copy
     }
 
-    private let columns = [
-        GridItem(.flexible(), spacing: 12),
-        GridItem(.flexible(), spacing: 12),
-        GridItem(.flexible(), spacing: 12),
-        GridItem(.flexible(), spacing: 12)
-    ]
-
     var body: some View {
         NavigationView {
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    Text("Đi tới dịch vụ (trong tab hiện tại)")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(.gray)
-
-                    LazyVGrid(columns: columns, spacing: 14) {
-                        ForEach(orderedServices, id: \.name) { service in
-                            tile(icon: service.icon,
-                                 title: service.name,
-                                 color: service.color,
-                                 highlighted: service.type == profile.profileType && profile.profileType != .web) {
-                                onOpenService(service.url)
+                VStack(spacing: 16) {
+                    // 1. Chrome Top Horizontal Quick Tiles
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 14) {
+                            chromeTopTile(icon: "star", title: "Dấu trang", color: .blue) {
+                                onFollowUp(.bookmarks)
+                                dismiss()
+                            }
+                            chromeTopTile(icon: "clock.arrow.circlepath", title: "Nhật ký", color: .blue) {
+                                onFollowUp(.history)
+                                dismiss()
+                            }
+                            chromeTopTile(icon: "arrow.down.circle", title: "Tệp tải về", color: .blue) {
+                                onFollowUp(.downloads)
+                                dismiss()
+                            }
+                            chromeTopTile(icon: "person.crop.circle", title: "Chi tiết", color: .blue) {
+                                onFollowUp(.profileDetail)
+                                dismiss()
+                            }
+                            chromeTopTile(icon: "shield.checkered", title: "Test Leak", color: .purple) {
+                                onOpenService("https://browserleaks.com/canvas")
+                                dismiss()
+                            }
+                            chromeTopTile(icon: "doc.richtext", title: "Lưu PDF", color: .red) {
+                                onFollowUp(.savePDF)
+                                dismiss()
+                            }
+                            chromeTopTile(icon: "camera.viewfinder", title: "Chụp trang", color: .pink) {
+                                onFollowUp(.snapshotPage)
                                 dismiss()
                             }
                         }
+                        .padding(.horizontal, 16)
                     }
+                    .padding(.top, 4)
 
-                    Text("Chức năng")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(.gray)
-
-                    LazyVGrid(columns: columns, spacing: 14) {
-                        // History is a REQUIRED tile — it is the primary
-                        // entrance to this profile's browsing history.
-                        tile(icon: "clock.arrow.circlepath", title: "Lịch sử", color: .blue, highlighted: false) {
-                            onFollowUp(.history)
+                    // 2. Chrome Action Group 1 (Tab & Reload)
+                    VStack(spacing: 0) {
+                        chromeMenuRow(title: "Tải lại", icon: "arrow.clockwise") {
+                            onFollowUp(.reloadPage)
                             dismiss()
                         }
-                        tile(icon: "star.fill", title: "Yêu thích", color: .orange, highlighted: false) {
-                            onFollowUp(.bookmarks)
-                            dismiss()
-                        }
-                        tile(icon: "plus.square", title: "Tab mới", color: .green, highlighted: false) {
+                        Divider().padding(.leading, 16)
+                        chromeMenuRow(title: "Thẻ mới", icon: "plus.circle") {
                             onNewTab()
                             dismiss()
                         }
-                        tile(icon: "house.fill", title: "Trang chủ", color: .teal, highlighted: false) {
-                            onOpenService(profile.effectiveHomePage)
-                            dismiss()
-                        }
-                        tile(icon: "person.crop.circle", title: "Chi tiết profile", color: .indigo, highlighted: false) {
-                            onFollowUp(.profileDetail)
-                            dismiss()
-                        }
-                        tile(icon: "network", title: isTestingProxy ? "Đang kiểm tra..." : "Kiểm tra proxy", color: .purple, highlighted: false) {
-                            runProxyCheck()
-                        }
-                        tile(icon: profile.desktopMode ? "desktopcomputer" : "iphone", title: profile.desktopMode ? "Desktop: Bật" : "Desktop: Tắt", color: .brown, highlighted: profile.desktopMode) {
-                            onToggleDesktopMode()
-                            dismiss()
-                        }
-                        tile(icon: "doc.richtext", title: "Lưu PDF trang", color: .red, highlighted: false) {
-                            onFollowUp(.savePDF)
-                            dismiss()
-                        }
-                        tile(icon: "camera.viewfinder", title: "Chụp ảnh trang", color: .pink, highlighted: false) {
-                            onFollowUp(.snapshotPage)
-                            dismiss()
-                        }
-                        tile(icon: "externaldrive.fill", title: "Sao lưu / Phục hồi", color: .blue, highlighted: false) {
-                            onFollowUp(.backup)
-                            dismiss()
-                        }
-                        tile(icon: "arrow.down.circle.fill", title: "Tải xuống", color: .cyan, highlighted: false) {
-                            onFollowUp(.downloads)
-                            dismiss()
-                        }
-                        // Incognito: a throwaway web view with an
-                        // ephemeral store — belongs to NO profile, keeps
-                        // no cookies/history (see IncognitoBrowserSheet).
-                        tile(icon: "eyeglasses", title: "Tab ẩn danh", color: .black, highlighted: false) {
+                        Divider().padding(.leading, 16)
+                        chromeMenuRow(title: "Thẻ ẩn danh mới", icon: "eyeglasses") {
                             onFollowUp(.incognito)
                             dismiss()
                         }
-                        // External leak-check page: measures the exit IP /
-                        // DNS / WebRTC of THIS profile's session in the
-                        // current tab. The app itself cannot measure
-                        // WebRTC; the page does it from inside the session.
-                        tile(icon: "shield.lefthalf.filled", title: "Test rò rỉ IP/DNS", color: .orange, highlighted: false) {
+                        Divider().padding(.leading, 16)
+                        chromeMenuRow(title: "Trang chủ Profile", icon: "house") {
+                            onOpenService(profile.effectiveHomePage)
+                            dismiss()
+                        }
+                    }
+                    .background(Color.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .padding(.horizontal, 16)
+
+                    // 3. Chrome Action Group 2 (Page & Privacy Tools)
+                    VStack(spacing: 0) {
+                        chromeMenuRow(title: isBookmarked ? "Bỏ khỏi Dấu trang" : "Thêm vào Dấu trang", icon: isBookmarked ? "star.fill" : "star") {
+                            onFollowUp(.toggleBookmark)
+                            dismiss()
+                        }
+                        Divider().padding(.leading, 16)
+                        chromeMenuRow(title: "Xoá dữ liệu duyệt web (Cookie & Cache)", icon: "trash", tint: .red) {
+                            onFollowUp(.clearData)
+                            dismiss()
+                        }
+                        Divider().padding(.leading, 16)
+                        chromeMenuRow(title: profile.desktopMode ? "Chế độ Desktop (Đang bật)" : "Yêu cầu trang web dành cho máy tính", icon: "desktopcomputer", tint: profile.desktopMode ? .blue : .black.opacity(0.85)) {
+                            onToggleDesktopMode()
+                            dismiss()
+                        }
+                        Divider().padding(.leading, 16)
+                        chromeMenuRow(title: "Tìm trong trang...", icon: "doc.text.magnifyingglass") {
+                            onFollowUp(.findInPage)
+                            dismiss()
+                        }
+                        Divider().padding(.leading, 16)
+                        HStack {
+                            Text("Thu phóng văn bản (\(Int(zoom * 100))%)")
+                                .font(.system(size: 15))
+                                .foregroundColor(.black.opacity(0.85))
+                            Spacer()
+                            Stepper("", value: $zoom, in: 0.5...2.0, step: 0.1)
+                                .labelsHidden()
+                                .onChange(of: zoom) { newValue in
+                                    onSetPageZoom(newValue)
+                                }
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                    }
+                    .background(Color.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .padding(.horizontal, 16)
+
+                    // 4. Anti-Detect & Proxy Diagnostics
+                    VStack(spacing: 0) {
+                        chromeMenuRow(title: isTestingProxy ? "Đang kiểm tra Proxy..." : "Kiểm tra Proxy thoát", icon: "network", tint: .purple) {
+                            runProxyCheck()
+                        }
+                        if !proxyResult.isEmpty {
+                            Text(proxyResult)
+                                .font(.footnote)
+                                .foregroundColor(.gray)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 16)
+                                .padding(.bottom, 10)
+                        }
+                        Divider().padding(.leading, 16)
+                        chromeMenuRow(title: "Test Canvas / WebGL (BrowserLeaks)", icon: "shield.lefthalf.filled", tint: .purple) {
+                            onOpenService("https://browserleaks.com/canvas")
+                            dismiss()
+                        }
+                        Divider().padding(.leading, 16)
+                        chromeMenuRow(title: "Test Rò rỉ IP / WebRTC (IPLeak)", icon: "antenna.radiowaves.left.and.right", tint: .orange) {
                             onOpenService("https://ipleak.net")
                             dismiss()
                         }
-                        tile(icon: "list.bullet.rectangle", title: "Về danh sách profile", color: .gray, highlighted: false) {
+                    }
+                    .background(Color.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .padding(.horizontal, 16)
+
+                    // 5. Quick Services Pills
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(orderedServices, id: \.name) { service in
+                                Button(action: {
+                                    onOpenService(service.url)
+                                    dismiss()
+                                }) {
+                                    HStack(spacing: 5) {
+                                        Image(systemName: service.icon)
+                                            .font(.system(size: 13))
+                                        Text(service.name)
+                                            .font(.system(size: 12, weight: .semibold))
+                                            .lineLimit(1)
+                                    }
+                                    .foregroundColor(service.color)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 8)
+                                    .background(Color.white)
+                                    .clipShape(Capsule())
+                                    .fixedSize()
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                    }
+
+                    // 6. Back to Profiles & Backup
+                    VStack(spacing: 0) {
+                        chromeMenuRow(title: "Sao lưu / Phục hồi dữ liệu", icon: "externaldrive") {
+                            onFollowUp(.backup)
+                            dismiss()
+                        }
+                        Divider().padding(.leading, 16)
+                        chromeMenuRow(title: "Về danh sách Profile", icon: "rectangle.grid.2x2", tint: .blue) {
                             onFollowUp(.backToList)
                             dismiss()
                         }
                     }
-
-                    if !proxyResult.isEmpty {
-                        Text(proxyResult)
-                            .font(.footnote)
-                            .foregroundColor(.gray)
-                            .padding(.horizontal, 2)
-                    }
-
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Cỡ chữ trang (zoom)")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundColor(.gray)
-                        Stepper(value: $zoom, in: 0.5...2.0, step: 0.1) {
-                            Text("Zoom: \(Int(zoom * 100))%")
-                                .font(.system(size: 14))
-                        }
-                        .onChange(of: zoom) { newValue in
-                            onSetPageZoom(newValue)
-                        }
-                    }
-                    .padding(.top, 4)
+                    .background(Color.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 20)
                 }
-                .padding(16)
+                .padding(.top, 12)
             }
-            .navigationTitle("Lối tắt — \(profile.name)")
+            .background(Color(red: 0.94, green: 0.95, blue: 0.97).ignoresSafeArea())
+            .navigationTitle("Menu — \(profile.name)")
             .navigationBarTitleDisplayMode(.inline)
-            .navigationBarItems(trailing: Button("Đóng") { dismiss() })
+            .navigationBarItems(trailing: Button("Xong") { dismiss() })
         }
     }
 
-    private func tile(icon: String, title: String, color: Color, highlighted: Bool, action: @escaping () -> Void) -> some View {
+    private func chromeTopTile(icon: String, title: String, color: Color, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(spacing: 7) {
+            VStack(spacing: 6) {
                 Image(systemName: icon)
-                    .font(.system(size: 21))
+                    .font(.system(size: 20, weight: .medium))
                     .foregroundColor(color)
+                    .frame(width: 54, height: 54)
+                    .background(Color.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .shadow(color: .black.opacity(0.03), radius: 2)
                 Text(title)
-                    .font(.system(size: 11, weight: highlighted ? .bold : .medium))
-                    .foregroundColor(.primary)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.center)
-                    .minimumScaleFactor(0.8)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(.black.opacity(0.8))
+                    .lineLimit(1)
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 12)
-            .background(color.opacity(highlighted ? 0.22 : 0.08))
-            .overlay(
-                RoundedRectangle(cornerRadius: 12)
-                    .stroke(highlighted ? color : Color.clear, lineWidth: 1.5)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .frame(width: 64)
         }
         .buttonStyle(PlainButtonStyle())
     }
 
-    /// Runs the profile's proxy test right here in the sheet and shows
-    /// the exit IP inline (cheapest wiring: same ProfileManager.testProxy
-    /// the detail sheet uses, so the proxy type is honoured).
+    private func chromeMenuRow(title: String, icon: String, tint: Color = Color(red: 0.12, green: 0.12, blue: 0.15), action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                Text(title)
+                    .font(.system(size: 15))
+                    .foregroundColor(tint)
+                Spacer()
+                Image(systemName: icon)
+                    .font(.system(size: 16))
+                    .foregroundColor(tint.opacity(0.8))
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 13)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PlainButtonStyle())
+    }
+
     private func runProxyCheck() {
         isTestingProxy = true
         proxyResult = ""
@@ -1641,7 +1656,11 @@ struct IncognitoBrowserSheet: View {
                 HStack(spacing: 8) {
                     Image(systemName: "eyeglasses")
                         .foregroundColor(.gray)
-                    TextField("Nhập URL...", text: $urlText, onCommit: {})
+                    TextField(
+                        "",
+                        text: $urlText,
+                        prompt: Text("Nhập URL...").foregroundColor(.gray)
+                    )
                         .font(.system(size: 13))
                         .foregroundColor(Color(red: 0.08, green: 0.08, blue: 0.12))
                         .tint(.blue)

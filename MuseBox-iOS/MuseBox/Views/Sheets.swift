@@ -1328,7 +1328,6 @@ public struct SettingsSheet: View {
                         TextField("IP máy tính (vd: 192.168.1.15:3000)", text: $manager.settings.localServerIP)
                             .autocapitalization(.none)
                             .disableAutocorrection(true)
-                            .foregroundColor(Color(red: 0.08, green: 0.08, blue: 0.12))
                     }
 
                     Button(action: { testServer() }) {
@@ -1367,7 +1366,7 @@ public struct SettingsSheet: View {
                     HStack {
                         Text("Phiên bản")
                         Spacer()
-                        Text("3.1.0 (Local Data)")
+                        Text("3.3.0 (Chrome UI + Anti-Detect)")
                             .foregroundColor(.gray)
                     }
                     HStack {
