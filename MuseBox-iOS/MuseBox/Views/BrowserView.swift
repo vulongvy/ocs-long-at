@@ -1,5 +1,6 @@
 import SwiftUI
 import WebKit
+import Photos
 
 public struct BrowserView: View {
     @ObservedObject var manager: ProfileManager
@@ -30,6 +31,7 @@ public struct BrowserView: View {
     @ObservedObject private var downloadsManager = DownloadsManager.shared
     @State private var shareFileURL: URL? = nil
     @State private var showingShareSheet: Bool = false
+    @State private var isCapturingFullPage: Bool = false
     // Notice shown when a page tries to bounce the user into an external
     // app (fb://, zalo://, tel:, ...) — the navigation is cancelled so a
     // profile can never leak into the real Facebook/Zalo app by accident.
@@ -227,7 +229,7 @@ public struct BrowserView: View {
         case .backup: showingBackupSheet = true
         case .backToList: dismiss()
         case .savePDF: savePageAsPDF()
-        case .snapshotPage: savePageSnapshot()
+        case .snapshotPage: captureAndSaveFullPageToPhotos()
         case .downloads: showingDownloadsSheet = true
         case .incognito: showingIncognitoSheet = true
         case .findInPage: withAnimation { showingFindBar = true }
@@ -282,31 +284,115 @@ public struct BrowserView: View {
         }
     }
 
-    private func savePageSnapshot() {
-        guard let webView = activeWebView else { return }
-        let config = WKSnapshotConfiguration()
-        // Prefer the full content size; fall back to the visible viewport
-        // when the scroll view reports no content size yet.
-        let contentSize = webView.scrollView.contentSize
-        if contentSize.width > 0 && contentSize.height > 0 {
-            config.rect = CGRect(origin: .zero, size: contentSize)
+    private func captureAndSaveFullPageToPhotos() {
+        guard !isCapturingFullPage, let webView = activeWebView else { return }
+        let pageSize = webView.bounds.size
+        guard pageSize.width > 0, pageSize.height > 0 else { return }
+
+        isCapturingFullPage = true
+        let scrollView = webView.scrollView
+        let originalOffset = scrollView.contentOffset
+        let rawHeight = max(pageSize.height, scrollView.contentSize.height)
+        // Cap at 18,000pt to stay safe against iPhone memory limits on infinite-scroll pages
+        let totalHeight = min(rawHeight, 18000)
+
+        var offsets: [CGFloat] = []
+        var y: CGFloat = 0
+        while y < totalHeight - 0.5 {
+            let clamped = min(y, max(0, totalHeight - pageSize.height))
+            if offsets.last != clamped {
+                offsets.append(clamped)
+            }
+            if y + pageSize.height >= totalHeight - 0.5 { break }
+            y += pageSize.height
         }
-        webView.takeSnapshot(with: config) { image, error in
-            DispatchQueue.main.async {
-                if let image = image, let data = image.pngData() {
-                    if let url = manager.saveBrowserFile(data: data, profile: liveProfile, baseName: pageFileBaseName(), fileExtension: "png") {
-                        shareFileURL = url
-                        showingShareSheet = true
-                    } else {
-                        alertMessage = "Không lưu được ảnh chụp trang."
-                        showingActionAlert = true
+        if offsets.isEmpty { offsets = [0] }
+
+        var capturedSlices: [(offset: CGFloat, image: UIImage)] = []
+
+        func finishCapture() {
+            scrollView.setContentOffset(originalOffset, animated: false)
+            guard !capturedSlices.isEmpty else {
+                isCapturingFullPage = false
+                alertMessage = "Không chụp được ảnh toàn trang."
+                showingActionAlert = true
+                return
+            }
+
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = totalHeight > 9000 ? 1.5 : min(UIScreen.main.scale, 2.0)
+            format.opaque = true
+            let renderer = UIGraphicsImageRenderer(size: CGSize(width: pageSize.width, height: totalHeight), format: format)
+            let fullImage = renderer.image { _ in
+                for slice in capturedSlices {
+                    slice.image.draw(in: CGRect(x: 0, y: slice.offset, width: pageSize.width, height: pageSize.height))
+                }
+            }
+
+            // Also keep an archive copy in the profile's isolated folder
+            let savedFileURL: URL? = fullImage.pngData().flatMap {
+                manager.saveBrowserFile(data: $0, profile: liveProfile, baseName: pageFileBaseName() + "_FullPage", fileExtension: "png")
+            }
+
+            PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
+                if status == .authorized || status == .limited {
+                    PHPhotoLibrary.shared().performChanges({
+                        PHAssetChangeRequest.creationRequestForAsset(from: fullImage)
+                    }) { success, error in
+                        DispatchQueue.main.async {
+                            isCapturingFullPage = false
+                            if success {
+                                alertMessage = "Đã chụp Full Page (\(Int(pageSize.width))×\(Int(totalHeight))pt) và lưu thẳng vào thư viện Ảnh trên iPhone!"
+                                showingActionAlert = true
+                            } else if let url = savedFileURL {
+                                shareFileURL = url
+                                showingShareSheet = true
+                            } else {
+                                alertMessage = "Lỗi lưu ảnh vào thư viện: \(error?.localizedDescription ?? "không rõ")"
+                                showingActionAlert = true
+                            }
+                        }
                     }
                 } else {
-                    alertMessage = "Không chụp được trang: \(error?.localizedDescription ?? "lỗi không rõ")"
-                    showingActionAlert = true
+                    DispatchQueue.main.async {
+                        isCapturingFullPage = false
+                        if let url = savedFileURL {
+                            shareFileURL = url
+                            showingShareSheet = true
+                        } else {
+                            alertMessage = "Vui lòng cấp quyền Thêm Ảnh cho OCS Browser trong Cài đặt iPhone."
+                            showingActionAlert = true
+                        }
+                    }
                 }
             }
         }
+
+        func captureStep(_ index: Int) {
+            if index >= offsets.count {
+                finishCapture()
+                return
+            }
+            let offsetY = offsets[index]
+            scrollView.setContentOffset(CGPoint(x: 0, y: offsetY), animated: false)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
+                let config = WKSnapshotConfiguration()
+                config.rect = CGRect(origin: .zero, size: pageSize)
+                if #available(iOS 13.0, *) {
+                    config.afterScreenUpdates = true
+                }
+                webView.takeSnapshot(with: config) { image, _ in
+                    DispatchQueue.main.async {
+                        if let image = image {
+                            capturedSlices.append((offset: offsetY, image: image))
+                        }
+                        captureStep(index + 1)
+                    }
+                }
+            }
+        }
+
+        captureStep(0)
     }
 
     private func createNewTab() {
@@ -467,6 +553,22 @@ public struct BrowserView: View {
                     }
                 }
             }
+
+            // 1-Tap Full-Page Screenshot (auto-saves to iPhone Photos)
+            Button(action: { captureAndSaveFullPageToPhotos() }) {
+                if isCapturingFullPage {
+                    ProgressView()
+                        .scaleEffect(0.7)
+                        .frame(width: 24, height: 24)
+                } else {
+                    Image(systemName: "camera.viewfinder")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(.blue)
+                        .padding(5)
+                }
+            }
+            .disabled(isCapturingFullPage)
+            .fixedSize()
 
             // Quick Bookmark Star
             Button(action: { toggleBookmarkForCurrentPage() }) {
@@ -1032,7 +1134,7 @@ struct BrowserShortcutGridSheet: View {
                                 onFollowUp(.savePDF)
                                 dismiss()
                             }
-                            chromeTopTile(icon: "camera.viewfinder", title: "Chụp trang", color: .pink) {
+                            chromeTopTile(icon: "camera.viewfinder", title: "Full Page", color: .pink) {
                                 onFollowUp(.snapshotPage)
                                 dismiss()
                             }
@@ -1069,6 +1171,11 @@ struct BrowserShortcutGridSheet: View {
 
                     // 3. Chrome Action Group 2 (Page & Privacy Tools)
                     VStack(spacing: 0) {
+                        chromeMenuRow(title: "Chụp ảnh Full Page (Lưu vào Ảnh)", icon: "camera.viewfinder", tint: .blue) {
+                            onFollowUp(.snapshotPage)
+                            dismiss()
+                        }
+                        Divider().padding(.leading, 16)
                         chromeMenuRow(title: isBookmarked ? "Bỏ khỏi Dấu trang" : "Thêm vào Dấu trang", icon: isBookmarked ? "star.fill" : "star") {
                             onFollowUp(.toggleBookmark)
                             dismiss()

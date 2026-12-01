@@ -54,6 +54,8 @@
     <string>Cần quyền camera để tải ảnh hoặc video lên Muse, Facebook, YouTube.</string>
     <key>NSPhotoLibraryUsageDescription</key>
     <string>Cần quyền thư viện ảnh để tải media lên Muse, Facebook, YouTube.</string>
+    <key>NSPhotoLibraryAddUsageDescription</key>
+    <string>OCS Browser cần quyền lưu ảnh chụp toàn trang (Full Page) vào thư viện Ảnh trên iPhone.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>Cần quyền microphone khi dùng voice hoặc ghi âm.</string>
     <key>NSFaceIDUsageDescription</key>
