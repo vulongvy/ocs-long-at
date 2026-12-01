@@ -32,6 +32,19 @@ public struct BrowserView: View {
     @State private var shareFileURL: URL? = nil
     @State private var showingShareSheet: Bool = false
     @State private var isCapturingFullPage: Bool = false
+    @FocusState private var isAddressFocused: Bool
+    @State private var suggestions: [OmniboxSuggestion] = []
+    @State private var suggestTask: DispatchWorkItem? = nil
+    @State private var activeSuggestDataTask: URLSessionDataTask? = nil
+
+    struct OmniboxSuggestion: Identifiable, Equatable {
+        enum Kind { case bookmark, history, google }
+        let id = UUID()
+        let kind: Kind
+        let title: String
+        let subtitle: String?
+        let target: String
+    }
     // Notice shown when a page tries to bounce the user into an external
     // app (fb://, zalo://, tel:, ...) — the navigation is cancelled so a
     // profile can never leak into the real Facebook/Zalo app by accident.
@@ -121,6 +134,11 @@ public struct BrowserView: View {
                     .id("\(tab.id.uuidString)|\(liveProfile.proxy)|\(liveProfile.proxyType)|\(liveProfile.userAgent)|\(manager.settings.defaultUserAgent)|\(liveProfile.adBlockEnabled)|\(liveProfile.darkModeEnabled)|\(liveProfile.desktopMode)|\(liveProfile.pageZoom)|\(webViewGeneration)")
                     .opacity(tab.id == activeTabId ? 1 : 0)
                     .allowsHitTesting(tab.id == activeTabId)
+                }
+
+                // Chrome-Style Google Autocomplete + History/Bookmarks Dropdown
+                if isAddressFocused && !suggestions.isEmpty {
+                    omniboxSuggestionsOverlay
                 }
             }
 
@@ -433,8 +451,23 @@ public struct BrowserView: View {
                     text: $urlString,
                     prompt: Text("Tìm kiếm hoặc nhập URL").foregroundColor(.gray)
                 )
+                .focused($isAddressFocused)
                 .onSubmit {
                     navigateToUrlString(urlString)
+                }
+                .onChange(of: urlString) { newValue in
+                    if isAddressFocused {
+                        scheduleSuggestions(for: newValue)
+                    }
+                }
+                .onChange(of: isAddressFocused) { focused in
+                    if focused {
+                        scheduleSuggestions(for: urlString)
+                    } else {
+                        suggestTask?.cancel()
+                        activeSuggestDataTask?.cancel()
+                        suggestions = []
+                    }
                 }
                 .font(.system(size: 13, weight: .medium))
                 .foregroundColor(Color(red: 0.08, green: 0.08, blue: 0.12))
@@ -444,7 +477,11 @@ public struct BrowserView: View {
                 .keyboardType(.URL)
 
                 if !urlString.isEmpty {
-                    Button(action: { urlString = "" }) {
+                    Button(action: {
+                        urlString = ""
+                        suggestions = []
+                        isAddressFocused = true
+                    }) {
                         Image(systemName: "xmark.circle.fill")
                             .font(.system(size: 13))
                             .foregroundColor(.gray)
@@ -732,6 +769,11 @@ public struct BrowserView: View {
     }
 
     private func navigateToUrlString(_ text: String) {
+        isAddressFocused = false
+        suggestTask?.cancel()
+        activeSuggestDataTask?.cancel()
+        suggestions = []
+
         var clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if clean.isEmpty { return }
         if !clean.lowercased().hasPrefix("http://") && !clean.lowercased().hasPrefix("https://") {
@@ -748,6 +790,159 @@ public struct BrowserView: View {
         if let url = URL(string: clean) {
             activeWebView?.load(URLRequest(url: url))
         }
+    }
+
+    // MARK: - Google Omnibox Suggestions
+
+    private var omniboxSuggestionsOverlay: some View {
+        ZStack(alignment: .top) {
+            Color.black.opacity(0.18)
+                .onTapGesture {
+                    isAddressFocused = false
+                    suggestions = []
+                }
+
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(suggestions) { item in
+                        HStack(spacing: 12) {
+                            Image(systemName: item.kind == .bookmark ? "star.fill" : (item.kind == .history ? "clock.arrow.circlepath" : "magnifyingglass"))
+                                .font(.system(size: 14, weight: .medium))
+                                .foregroundColor(item.kind == .bookmark ? .orange : .gray)
+                                .frame(width: 22)
+
+                            Button(action: {
+                                navigateToUrlString(item.target)
+                            }) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(item.title)
+                                        .font(.system(size: 14, weight: .medium))
+                                        .foregroundColor(Color(red: 0.08, green: 0.08, blue: 0.12))
+                                        .lineLimit(1)
+                                    if let sub = item.subtitle, !sub.isEmpty {
+                                        Text(sub)
+                                            .font(.system(size: 11))
+                                            .foregroundColor(.blue)
+                                            .lineLimit(1)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(PlainButtonStyle())
+
+                            // Autofill arrow (puts suggestion text into omnibox to keep typing)
+                            Button(action: {
+                                urlString = item.kind == .google ? item.title + " " : item.target
+                            }) {
+                                Image(systemName: "arrow.up.left")
+                                    .font(.system(size: 13, weight: .medium))
+                                    .foregroundColor(.gray)
+                                    .padding(6)
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 9)
+
+                        if item.id != suggestions.last?.id {
+                            Divider().padding(.leading, 48)
+                        }
+                    }
+                }
+            }
+            .frame(maxHeight: 300)
+            .background(Color.white)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .shadow(color: .black.opacity(0.14), radius: 10, x: 0, y: 4)
+            .padding(.horizontal, 10)
+            .padding(.top, 4)
+        }
+    }
+
+    private func scheduleSuggestions(for query: String) {
+        suggestTask?.cancel()
+        activeSuggestDataTask?.cancel()
+
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard isAddressFocused, !trimmed.isEmpty else {
+            suggestions = []
+            return
+        }
+
+        // Don't send full URLs (http/https) to Google Suggest unless typing a query/domain fragment
+        let lower = trimmed.lowercased()
+        let isFullSchemeUrl = lower.hasPrefix("http://") || lower.hasPrefix("https://")
+
+        // 1. Instant local matches from THIS profile's bookmarks & history
+        var localMatches: [OmniboxSuggestion] = []
+        var seenTargets = Set<String>()
+
+        for bm in liveProfile.bookmarks {
+            if bm.title.lowercased().contains(lower) || bm.url.lowercased().contains(lower) {
+                if seenTargets.insert(bm.url).inserted {
+                    localMatches.append(OmniboxSuggestion(kind: .bookmark, title: bm.title.isEmpty ? bm.url : bm.title, subtitle: bm.url, target: bm.url))
+                }
+            }
+            if localMatches.count >= 2 { break }
+        }
+
+        for h in liveProfile.history {
+            if h.title.lowercased().contains(lower) || h.url.lowercased().contains(lower) {
+                if seenTargets.insert(h.url).inserted {
+                    localMatches.append(OmniboxSuggestion(kind: .history, title: h.title.isEmpty ? h.url : h.title, subtitle: h.url, target: h.url))
+                }
+            }
+            if localMatches.count >= 4 { break }
+        }
+
+        self.suggestions = localMatches
+
+        if isFullSchemeUrl { return }
+
+        // 2. Debounced live Google Suggest / Autocomplete API
+        let work = DispatchWorkItem { [trimmed, localMatches] in
+            guard let encoded = trimmed.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) else { return }
+            let endpoint: String
+            switch manager.settings.searchEngine {
+            case "duckduckgo":
+                endpoint = "https://duckduckgo.com/ac/?q=\(encoded)&type=list"
+            case "bing":
+                endpoint = "https://api.bing.com/osjson.aspx?query=\(encoded)"
+            default:
+                endpoint = "https://suggestqueries.google.com/complete/search?client=firefox&hl=vi&ie=utf8&oe=utf8&q=\(encoded)"
+            }
+            guard let url = URL(string: endpoint) else { return }
+
+            var req = URLRequest(url: url)
+            req.timeoutInterval = 4
+            let dataTask = URLSession.shared.dataTask(with: req) { data, _, _ in
+                guard let data = data,
+                      let root = try? JSONSerialization.jsonObject(with: data) as? [Any],
+                      root.count > 1,
+                      let list = root[1] as? [String] else {
+                    return
+                }
+                DispatchQueue.main.async {
+                    guard self.isAddressFocused,
+                          self.urlString.trimmingCharacters(in: .whitespacesAndNewlines) == trimmed else {
+                        return
+                    }
+                    var combined = localMatches
+                    var usedTitles = Set(localMatches.map { $0.title.lowercased() })
+                    for item in list {
+                        let clean = item.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !clean.isEmpty, usedTitles.insert(clean.lowercased()).inserted else { continue }
+                        combined.append(OmniboxSuggestion(kind: .google, title: clean, subtitle: nil, target: clean))
+                        if combined.count >= 9 { break }
+                    }
+                    self.suggestions = combined
+                }
+            }
+            self.activeSuggestDataTask = dataTask
+            dataTask.resume()
+        }
+        suggestTask = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.14, execute: work)
     }
 
     private func switchToProfile(_ profile: Profile) {
