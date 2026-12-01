@@ -1366,7 +1366,7 @@ public struct SettingsSheet: View {
                     HStack {
                         Text("Phiên bản")
                         Spacer()
-                        Text("3.3.0 (Chrome UI + Anti-Detect)")
+                        Text("3.4.0 (Chrome UI + Anti-Detect)")
                             .foregroundColor(.gray)
                     }
                     HStack {

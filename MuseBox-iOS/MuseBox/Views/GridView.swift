@@ -117,7 +117,7 @@ public struct GridView: View {
                                     .foregroundColor(Color(red: 0.1, green: 0.1, blue: 0.15))
                                     .lineLimit(1)
                                     .fixedSize()
-                                Text("v3.3")
+                                Text("v3.4")
                                     .font(.system(size: 9, weight: .heavy))
                                     .foregroundColor(.white)
                                     .padding(.horizontal, 5)

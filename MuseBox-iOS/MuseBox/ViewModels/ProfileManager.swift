@@ -163,8 +163,9 @@ public class ProfileManager: ObservableObject {
     // resetting them once is harmless.
     private let settingsKey = "ocs_long_at_settings_v3"
 
-    // Cache for iOS 16 fallback stores
-    private var fallbackStores: [UUID: WKWebsiteDataStore] = [:]
+    // v3.4: the iOS 16 fallback store cache lived here. Removed with the
+    // rest of the iOS <17 fallback when the deployment floor went back
+    // to 17.0 (owner's device runs iOS 18.7 — see BAO-CAO-VA-V3.4.md).
 
     public init() {
         loadSettings()
@@ -173,79 +174,28 @@ public class ProfileManager: ObservableObject {
         // empty list and the UI shows a "create your first profile" state.
     }
 
-    // MARK: - Data Store Isolation (iOS 17+ with iOS 16 fallback)
+    // MARK: - Data Store Isolation (iOS 17+)
 
     /// Returns the profile's OWN persistent data store (identified by the
-    /// profile's UUID) and applies the profile's proxy to it on iOS 17+.
-    /// On iOS 16, creates an isolated non-persistent store with cookie persistence.
+    /// profile's UUID) and applies the profile's proxy to it.
+    /// v3.4: deployment floor is 17.0 again (owner confirmed iOS 18.7),
+    /// so the iOS 16 non-persistent fallback + UserDefaults cookie
+    /// mirroring are gone — this is the only store path now.
     public func websiteDataStore(for profile: Profile) -> WKWebsiteDataStore {
-        if #available(iOS 17.0, *) {
-            let store = WKWebsiteDataStore(forIdentifier: profile.id)
-            store.proxyConfigurations = ProxySupport.proxyConfigurations(from: profile.proxy, type: profile.proxyType)
-            return store
-        } else {
-            if let existing = fallbackStores[profile.id] {
-                return existing
-            }
-            let store = WKWebsiteDataStore.nonPersistent()
-            fallbackStores[profile.id] = store
-            restoreCookies(for: profile, into: store)
-            return store
-        }
+        let store = WKWebsiteDataStore(forIdentifier: profile.id)
+        store.proxyConfigurations = ProxySupport.proxyConfigurations(from: profile.proxy, type: profile.proxyType)
+        return store
     }
 
     public func clearData(for profile: Profile) async {
-        if #available(iOS 17.0, *) {
-            do {
-                try await WKWebsiteDataStore.remove(forIdentifier: profile.id)
-            } catch {
-                print("Error clearing data store for \(profile.id): \(error.localizedDescription)")
-            }
-        } else {
-            fallbackStores.removeValue(forKey: profile.id)
-            UserDefaults.standard.removeObject(forKey: "saved_cookies_\(profile.id.uuidString)")
+        do {
+            try await WKWebsiteDataStore.remove(forIdentifier: profile.id)
+        } catch {
+            print("Error clearing data store for \(profile.id): \(error.localizedDescription)")
         }
 
         // Also clear browsing history for this profile
         clearHistory(for: profile.id)
-    }
-
-    // Cookie persistence for iOS 16 fallback
-    private func restoreCookies(for profile: Profile, into store: WKWebsiteDataStore) {
-        guard let data = UserDefaults.standard.data(forKey: "saved_cookies_\(profile.id.uuidString)"),
-              let cookieDicts = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
-            return
-        }
-        for dict in cookieDicts {
-            var properties: [HTTPCookiePropertyKey: Any] = [:]
-            for (key, val) in dict {
-                properties[HTTPCookiePropertyKey(rawValue: key)] = val
-            }
-            if let cookie = HTTPCookie(properties: properties) {
-                store.httpCookieStore.setCookie(cookie)
-            }
-        }
-    }
-
-    private func saveCookies(for profileId: UUID, from store: WKWebsiteDataStore) {
-        store.httpCookieStore.getAllCookies { cookies in
-            let cookieDicts: [[String: Any]] = cookies.compactMap { cookie in
-                var dict: [String: Any] = [:]
-                dict[HTTPCookiePropertyKey.name.rawValue] = cookie.name
-                dict[HTTPCookiePropertyKey.value.rawValue] = cookie.value
-                dict[HTTPCookiePropertyKey.domain.rawValue] = cookie.domain
-                dict[HTTPCookiePropertyKey.path.rawValue] = cookie.path
-                dict[HTTPCookiePropertyKey.version.rawValue] = cookie.version
-                if let expiresDate = cookie.expiresDate {
-                    dict[HTTPCookiePropertyKey.expires.rawValue] = expiresDate
-                }
-                dict[HTTPCookiePropertyKey.secure.rawValue] = cookie.isSecure
-                return dict
-            }
-            if let data = try? JSONSerialization.data(withJSONObject: cookieDicts) {
-                UserDefaults.standard.set(data, forKey: "saved_cookies_\(profileId.uuidString)")
-            }
-        }
     }
 
     // MARK: - Real login status from cookies
@@ -286,11 +236,9 @@ public class ProfileManager: ObservableObject {
             }
             Task { @MainActor in
                 self?.loginStatuses[profile.id] = status
-                if #available(iOS 17.0, *) {
-                    // Handled natively by persistent store
-                } else {
-                    self?.saveCookies(for: profile.id, from: store)
-                }
+                // v3.4: session persistence is handled natively by the
+                // persistent WKWebsiteDataStore (floor iOS 17) — the old
+                // iOS 16 saveCookies-to-UserDefaults call is gone.
             }
         }
     }
@@ -307,44 +255,30 @@ public class ProfileManager: ObservableObject {
     /// SAME proxyConfigurations the profile's web views use, and reports the
     /// exit IP. A profile without a proxy reports the device's direct IP.
     public func testProxy(for profile: Profile, completion: @escaping (Result<String, Error>) -> Void) {
-        if #available(iOS 17.0, *) {
-            let config = URLSessionConfiguration.ephemeral
-            config.proxyConfigurations = ProxySupport.proxyConfigurations(from: profile.proxy, type: profile.proxyType)
-            config.timeoutIntervalForRequest = 15
-            let session = URLSession(configuration: config)
-            guard let url = URL(string: "https://api.ipify.org") else { return }
-            session.dataTask(with: url) { data, _, error in
-                if let error = error {
-                    DispatchQueue.main.async { completion(.failure(error)) }
-                    return
+        // v3.4: floor is iOS 17, so the proxyConfigurations path is
+        // unconditional now (the old #available else-branch that tested
+        // over the direct connection is gone).
+        let config = URLSessionConfiguration.ephemeral
+        config.proxyConfigurations = ProxySupport.proxyConfigurations(from: profile.proxy, type: profile.proxyType)
+        config.timeoutIntervalForRequest = 15
+        let session = URLSession(configuration: config)
+        guard let url = URL(string: "https://api.ipify.org") else { return }
+        session.dataTask(with: url) { data, _, error in
+            if let error = error {
+                DispatchQueue.main.async { completion(.failure(error)) }
+                return
+            }
+            let ip = data.flatMap { String(data: $0, encoding: .utf8) }?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            DispatchQueue.main.async {
+                if ip.isEmpty {
+                    completion(.failure(NSError(domain: "ProxyTest", code: -1,
+                        userInfo: [NSLocalizedDescriptionKey: "Không nhận được IP trả về"])))
+                } else {
+                    completion(.success(ip))
                 }
-                let ip = data.flatMap { String(data: $0, encoding: .utf8) }?
-                    .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                DispatchQueue.main.async {
-                    if ip.isEmpty {
-                        completion(.failure(NSError(domain: "ProxyTest", code: -1,
-                            userInfo: [NSLocalizedDescriptionKey: "Không nhận được IP trả về"])))
-                    } else {
-                        completion(.success(ip))
-                    }
-                }
-            }.resume()
-        } else {
-            let session = URLSession(configuration: .ephemeral)
-            guard let url = URL(string: "https://api.ipify.org") else { return }
-            session.dataTask(with: url) { data, _, error in
-                if let error = error {
-                    DispatchQueue.main.async { completion(.failure(error)) }
-                    return
-                }
-                let ip = data.flatMap { String(data: $0, encoding: .utf8) }?
-                    .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                DispatchQueue.main.async {
-                    let note = profile.proxy.isEmpty ? ip : "\(ip) (Proxy native yêu cầu iOS 17+)"
-                    completion(.success(note))
-                }
-            }.resume()
-        }
+            }
+        }.resume()
     }
 
     // MARK: - Tabs (per profile, persisted with the profile)
@@ -403,7 +337,14 @@ public class ProfileManager: ObservableObject {
     public func updateTab(profileId: UUID, tabId: UUID, url: String, title: String) {
         guard let index = profiles.firstIndex(where: { $0.id == profileId }),
               let tabIndex = profiles[index].tabs.firstIndex(where: { $0.id == tabId }) else { return }
-        if profiles[index].tabs[tabIndex].url == url && profiles[index].tabs[tabIndex].title == title { return }
+        // v3.4 PERF: the old guard required the incoming title to equal
+        // the stored one, but the url KVO observer usually passes an
+        // EMPTY (or stale) title — so the guard almost never fired and
+        // every KVO tick republished + re-saved the whole model. An
+        // empty incoming title means "no title change": treat the call
+        // as a no-op when the URL is unchanged too.
+        if profiles[index].tabs[tabIndex].url == url
+            && (title.isEmpty || profiles[index].tabs[tabIndex].title == title) { return }
         profiles[index].tabs[tabIndex].url = url
         if !title.isEmpty { profiles[index].tabs[tabIndex].title = title }
         profiles[index].lastVisitedUrl = url
@@ -943,7 +884,54 @@ public class ProfileManager: ObservableObject {
 
     // MARK: - Local Persistence
 
+    // v3.4 PERF (main jank fix): saveProfiles() used to JSON-encode the
+    // ENTIRE profiles array (every profile's tabs + up to 100 history
+    // items + bookmarks) synchronously on the main thread, and it is
+    // called from ~25 mutation sites — including the per-navigation hot
+    // path (url KVO -> updateTab + logHistory, title KVO -> updateTab),
+    // so a single page load triggered several full encodes and visibly
+    // stuttered the UI. Now mutations coalesce: the actual encode runs
+    // once, 0.5s after the last mutation in a burst, on a background
+    // queue, from a value-type snapshot. Call sites are unchanged.
+    private let saveQueue = DispatchQueue(label: "com.ocslongat.profile-save", qos: .utility)
+    private var pendingSaveWork: DispatchWorkItem?
+
     private func saveProfiles() {
+        if !Thread.isMainThread {
+            DispatchQueue.main.async { [weak self] in self?.saveProfiles() }
+            return
+        }
+        pendingSaveWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self = self else { return }
+            let snapshot = self.profiles
+            let key = self.saveKey
+            self.saveQueue.async {
+                do {
+                    let data = try JSONEncoder().encode(snapshot)
+                    UserDefaults.standard.set(data, forKey: key)
+                } catch {
+                    print("Failed to encode profiles: \(error)")
+                }
+            }
+        }
+        pendingSaveWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
+    }
+
+    /// v3.4 (per Antigravity review): force any pending debounced save
+    /// to disk NOW, synchronously, so a change made inside the 0.5s
+    /// debounce window is never lost when the app is backgrounded or
+    /// swiped away. Called from ContentView (scenePhase == .background)
+    /// and BrowserView.onDisappear. Safe to call when nothing is
+    /// pending — it simply writes the current state.
+    public func flushPendingSave() {
+        if !Thread.isMainThread {
+            DispatchQueue.main.async { [weak self] in self?.flushPendingSave() }
+            return
+        }
+        pendingSaveWork?.cancel()
+        pendingSaveWork = nil
         do {
             let data = try JSONEncoder().encode(profiles)
             UserDefaults.standard.set(data, forKey: saveKey)
@@ -1065,8 +1053,35 @@ public struct AntiDetectEngine {
         return """
         (function() {
             'use strict';
-            if (window.__ocs_antidetect_installed) return;
-            window.__ocs_antidetect_installed = true;
+            // v3.4: the install guard used to be a plain enumerable window
+            // property literally named "__ocs_antidetect_installed" — a
+            // self-describing beacon for any fingerprint checker that
+            // enumerates window. Now a non-enumerable property under a
+            // neutral key.
+            try {
+                if (Object.getOwnPropertyDescriptor(window, '__wk_rid')) return;
+                Object.defineProperty(window, '__wk_rid', { value: true, enumerable: false, configurable: true });
+            } catch(e) { return; }
+
+            // v3.4: native-code cloaking. Every prototype method replaced
+            // below registers itself here so Function.prototype.toString
+            // reports "[native code]" instead of leaking the hook's JS
+            // source — previously the single easiest tamper check there
+            // was (call toString on any hooked method and read the code).
+            const __nativeToString = Function.prototype.toString;
+            const __cloaked = new WeakMap();
+            function __cloak(fn, name) {
+                if (typeof fn !== 'function') return;
+                try {
+                    __cloaked.set(fn, 'function ' + name + '() { [native code] }');
+                    Object.defineProperty(fn, 'name', { value: name, configurable: true });
+                } catch(e) {}
+            }
+            Function.prototype.toString = function() {
+                if (__cloaked.has(this)) return __cloaked.get(this);
+                return __nativeToString.call(this);
+            };
+            __cloak(Function.prototype.toString, 'toString');
 
             const SEED = \(seed);
             const TARGET_RENDERER = '\(chosenRenderer)';
@@ -1104,13 +1119,19 @@ public struct AntiDetectEngine {
                     }
                     return origGetContext.apply(this, arguments);
                 };
+                __cloak(HTMLCanvasElement.prototype.getContext, 'getContext');
 
                 const origGetImageData = CanvasRenderingContext2D.prototype.getImageData;
                 CanvasRenderingContext2D.prototype.getImageData = function(sx, sy, sw, sh) {
                     const imgData = origGetImageData.apply(this, arguments);
-                    try { perturbPixelBytes(imgData.data); } catch(e) {}
+                    // v3.4 PERF: skip perturbation for very large regions —
+                    // games/editors read big pixel blocks every frame and
+                    // paid for noise they never needed; fingerprint
+                    // canvases are small (well under 1 MP).
+                    try { if (Math.abs(sw * sh) <= 1048576) perturbPixelBytes(imgData.data); } catch(e) {}
                     return imgData;
                 };
+                __cloak(CanvasRenderingContext2D.prototype.getImageData, 'getImageData');
 
                 function makePerturbedCopy(canvas) {
                     const copy = document.createElement('canvas');
@@ -1127,7 +1148,10 @@ public struct AntiDetectEngine {
 
                 const origToDataURL = HTMLCanvasElement.prototype.toDataURL;
                 HTMLCanvasElement.prototype.toDataURL = function() {
-                    if (this.width > 0 && this.height > 0) {
+                    // v3.4 PERF: the perturbed-copy path costs two full
+                    // canvas copies; only pay it for fingerprint-sized
+                    // canvases (<= 1 MP), never for editor/game canvases.
+                    if (this.width > 0 && this.height > 0 && (this.width * this.height) <= 1048576) {
                         try {
                             const copy = makePerturbedCopy(this);
                             if (copy) return origToDataURL.apply(copy, arguments);
@@ -1135,10 +1159,11 @@ public struct AntiDetectEngine {
                     }
                     return origToDataURL.apply(this, arguments);
                 };
+                __cloak(HTMLCanvasElement.prototype.toDataURL, 'toDataURL');
 
                 const origToBlob = HTMLCanvasElement.prototype.toBlob;
                 HTMLCanvasElement.prototype.toBlob = function() {
-                    if (this.width > 0 && this.height > 0) {
+                    if (this.width > 0 && this.height > 0 && (this.width * this.height) <= 1048576) {
                         try {
                             const copy = makePerturbedCopy(this);
                             if (copy) return origToBlob.apply(copy, arguments);
@@ -1146,6 +1171,7 @@ public struct AntiDetectEngine {
                     }
                     return origToBlob.apply(this, arguments);
                 };
+                __cloak(HTMLCanvasElement.prototype.toBlob, 'toBlob');
             } catch(e) {}
 
             // 2. WEBGL PARAMETERS & READPIXELS PROTECTION
@@ -1160,6 +1186,7 @@ public struct AntiDetectEngine {
                         if (param === 0x1F01) return 'WebKit WebGL';
                         return origGetParam.apply(this, arguments);
                     };
+                    __cloak(proto.getParameter, 'getParameter');
 
                     if (proto.readPixels) {
                         const origReadPixels = proto.readPixels;
@@ -1172,6 +1199,7 @@ public struct AntiDetectEngine {
                             } catch(e) {}
                             return res;
                         };
+                        __cloak(proto.readPixels, 'readPixels');
                     }
                 }
                 if (window.WebGLRenderingContext) hookGL(WebGLRenderingContext.prototype);
@@ -1201,15 +1229,23 @@ public struct AntiDetectEngine {
                         }
                         return buffer;
                     };
+                    __cloak(AudioBuffer.prototype.getChannelData, 'getChannelData');
 
                     if (AudioBuffer.prototype.copyFromChannel) {
                         const origCopy = AudioBuffer.prototype.copyFromChannel;
                         AudioBuffer.prototype.copyFromChannel = function(dest, channelNumber, startInChannel) {
                             origCopy.apply(this, arguments);
                             if (!patchedAudio.has(this)) {
+                                // v3.4 BUGFIX: this branch checked the
+                                // WeakSet but never added the buffer, so
+                                // EVERY copyFromChannel call re-noised the
+                                // destination — repeated calls accumulated
+                                // drift in the copied audio data.
+                                patchedAudio.add(this);
                                 applyAudioNoise(dest, (channelNumber || 0) + (startInChannel || 0));
                             }
                         };
+                        __cloak(AudioBuffer.prototype.copyFromChannel, 'copyFromChannel');
                     }
                 }
 
@@ -1219,6 +1255,7 @@ public struct AntiDetectEngine {
                         origGetFloat.apply(this, arguments);
                         applyAudioNoise(array, 7);
                     };
+                    __cloak(AnalyserNode.prototype.getFloatFrequencyData, 'getFloatFrequencyData');
                 }
             } catch(e) {}
 
@@ -1235,12 +1272,14 @@ public struct AntiDetectEngine {
                 Element.prototype.getBoundingClientRect = function() {
                     return jitterRect(origElemRect.apply(this, arguments));
                 };
+                __cloak(Element.prototype.getBoundingClientRect, 'getBoundingClientRect');
 
                 if (window.Range && Range.prototype.getBoundingClientRect) {
                     const origRangeRect = Range.prototype.getBoundingClientRect;
                     Range.prototype.getBoundingClientRect = function() {
                         return jitterRect(origRangeRect.apply(this, arguments));
                     };
+                    __cloak(Range.prototype.getBoundingClientRect, 'getBoundingClientRect');
                 }
 
                 if (window.CanvasRenderingContext2D && CanvasRenderingContext2D.prototype.measureText) {
@@ -1254,6 +1293,7 @@ public struct AntiDetectEngine {
                         } catch(e) {}
                         return m;
                     };
+                    __cloak(CanvasRenderingContext2D.prototype.measureText, 'measureText');
                 }
             } catch(e) {}
 
@@ -1323,9 +1363,21 @@ public struct AntiDetectEngine {
                                 return offer;
                             });
                         };
+                        // v3.4 BUGFIX: createAnswer produces an SDP with the
+                        // same ICE candidates, but only createOffer was
+                        // cleaned — answers leaked LAN/proxy candidates
+                        // untouched. Clean both.
+                        const origCreateAnswer = pc.createAnswer.bind(pc);
+                        pc.createAnswer = function() {
+                            return origCreateAnswer.apply(this, arguments).then(function(answer) {
+                                if (answer && answer.sdp) answer.sdp = cleanSdp(answer.sdp);
+                                return answer;
+                            });
+                        };
                         return pc;
                     };
                     WrappedPC.prototype = OrigPC.prototype;
+                    __cloak(WrappedPC, 'RTCPeerConnection');
                     if (window.RTCPeerConnection) window.RTCPeerConnection = WrappedPC;
                     if (window.webkitRTCPeerConnection) window.webkitRTCPeerConnection = WrappedPC;
                 }
@@ -1349,6 +1401,7 @@ public struct AntiDetectEngine {
                             });
                         });
                     };
+                    __cloak(navigator.mediaDevices.enumerateDevices, 'enumerateDevices');
                 }
             } catch(e) {}
         })();

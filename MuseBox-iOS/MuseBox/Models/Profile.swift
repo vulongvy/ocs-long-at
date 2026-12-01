@@ -222,16 +222,25 @@ public struct Profile: Identifiable, Codable, Equatable, Sendable {
         String(format: "%04X", antiDetectSeed & 0xFFFF)
     }
 
-    /// Deterministic spoofed GPU renderer name for this profile
+    /// Deterministic spoofed GPU renderer name for this profile.
+    /// v3.4 CONSISTENCY FIX: the old list contained "Apple M1 GPU" — an
+    /// iPad/Mac chip — inside an app whose UA claims to be an iPhone, and
+    /// mixed formats ("Apple A17 Pro" without the "GPU" suffix the real
+    /// WebGL UNMASKED_RENDERER strings always carry). A cross-check of
+    /// UA <-> renderer <-> cores flagged those profiles instantly. The
+    /// list is now iPhone-only, all in the real string format.
     public var spoofedGpuRenderer: String {
-        let gpus = ["Apple A14 GPU", "Apple A15 GPU", "Apple A16 GPU", "Apple A17 Pro", "Apple A18 Pro", "Apple M1 GPU"]
+        let gpus = ["Apple A14 GPU", "Apple A15 GPU", "Apple A16 GPU", "Apple A17 Pro GPU", "Apple A18 GPU", "Apple A18 Pro GPU"]
         return gpus[antiDetectSeed % gpus.count]
     }
 
-    /// Deterministic spoofed CPU core count (4, 6, 8)
+    /// Spoofed CPU core count.
+    /// v3.4: every iPhone CPU from A14 through A18 is 6-core and Safari
+    /// reports hardwareConcurrency 6 — the old {4, 6, 8} spread made 2/3
+    /// of profiles report a core count no real iPhone has. Blending in
+    /// beats standing out: always 6.
     public var spoofedCores: Int {
-        let cores = [4, 6, 8]
-        return cores[antiDetectSeed % cores.count]
+        return 6
     }
 
     public enum ProfileStatus: String, Codable, Sendable {

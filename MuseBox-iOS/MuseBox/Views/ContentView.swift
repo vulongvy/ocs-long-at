@@ -86,6 +86,14 @@ public struct ContentView: View {
             }
         }
         .onChange(of: scenePhase) { phase in
+            // v3.4 (per Antigravity review): persist any debounced
+            // profile changes the moment the app leaves the foreground —
+            // whether or not the App Lock is enabled, so nothing inside
+            // the 0.5s save window is lost if the user swipes the app
+            // away right after a change.
+            if phase == .background {
+                manager.flushPendingSave()
+            }
             guard lockEnabled else { return }
             if phase == .background {
                 // Re-lock as soon as the app leaves the foreground.

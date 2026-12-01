@@ -1,6 +1,7 @@
 import SwiftUI
 import WebKit
 import Photos
+import UIKit
 
 public struct BrowserView: View {
     @ObservedObject var manager: ProfileManager
@@ -146,6 +147,11 @@ public struct BrowserView: View {
         }
         .alert(isPresented: $showingActionAlert) {
             Alert(title: Text("Thông báo"), message: Text(alertMessage), dismissButton: .default(Text("OK")))
+        }
+        // v3.4 (per Antigravity review): leaving the browser flushes
+        // any debounced profile save immediately.
+        .onDisappear {
+            manager.flushPendingSave()
         }
         // v3.1: history is finally reachable from inside the browser.
         // Picking an entry loads it in the ACTIVE tab of this profile.
@@ -432,18 +438,23 @@ public struct BrowserView: View {
             // Back to Profiles Grid
             Button(action: { dismiss() }) {
                 Image(systemName: "chevron.left")
-                    .font(.system(size: 16, weight: .bold))
+                    .font(.system(size: 18, weight: .bold))
                     .foregroundColor(.blue)
-                    .frame(width: 32, height: 32)
+                    // v3.4 UX: 32pt was below Apple's 44pt touch target —
+                    // visibly bigger circle, and the button below gets a
+                    // full 44pt hit area via contentShape.
+                    .frame(width: 38, height: 38)
                     .background(Color.black.opacity(0.05))
                     .clipShape(Circle())
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .fixedSize()
 
             // Chrome-Style Capsule Omnibox
             HStack(spacing: 6) {
                 Image(systemName: "lock.shield.fill")
-                    .font(.system(size: 12))
+                    .font(.system(size: 14))
                     .foregroundColor(.green)
 
                 TextField(
@@ -462,6 +473,19 @@ public struct BrowserView: View {
                 }
                 .onChange(of: isAddressFocused) { focused in
                     if focused {
+                        // v3.4 UX (user request): tapping the address bar
+                        // selects the WHOLE current URL, Chrome-iOS style,
+                        // so the user can type a new search/address
+                        // immediately — no manual select-all + delete
+                        // first. sendAction goes to the first responder,
+                        // which is this text field right after focus.
+                        // v3.4.1: 0.06s delay (per Antigravity review) —
+                        // a bare async can fire one beat before the
+                        // UITextField has actually become first
+                        // responder, dropping the select-all.
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
+                            UIApplication.shared.sendAction(#selector(UIResponder.selectAll(_:)), to: nil, from: nil, for: nil)
+                        }
                         scheduleSuggestions(for: urlString)
                     } else {
                         suggestTask?.cancel()
@@ -469,7 +493,7 @@ public struct BrowserView: View {
                         suggestions = []
                     }
                 }
-                .font(.system(size: 13, weight: .medium))
+                .font(.system(size: 15, weight: .medium))
                 .foregroundColor(Color(red: 0.08, green: 0.08, blue: 0.12))
                 .tint(.blue)
                 .autocapitalization(.none)
@@ -483,19 +507,25 @@ public struct BrowserView: View {
                         isAddressFocused = true
                     }) {
                         Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 13))
+                            .font(.system(size: 16))
                             .foregroundColor(.gray)
+                            // v3.4 UX: bare 13pt glyph was nearly
+                            // untappable; give it a real hit frame.
+                            .frame(width: 30, height: 30)
+                            .contentShape(Rectangle())
                     }
                 }
 
                 Button(action: { activeWebView?.reload() }) {
                     Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: 15, weight: .semibold))
                         .foregroundColor(.black.opacity(0.65))
+                        .frame(width: 30, height: 30)
+                        .contentShape(Rectangle())
                 }
             }
-            .padding(.horizontal, 11)
-            .padding(.vertical, 8)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 11)
             .background(Color(red: 0.94, green: 0.95, blue: 0.97))
             .clipShape(Capsule())
             .layoutPriority(1)
@@ -533,21 +563,21 @@ public struct BrowserView: View {
                 HStack(spacing: 4) {
                     Circle()
                         .fill(Color.green)
-                        .frame(width: 7, height: 7)
+                        .frame(width: 8, height: 8)
                     Text(currentProfile.name)
-                        .font(.system(size: 12, weight: .bold))
+                        .font(.system(size: 13, weight: .bold))
                         .foregroundColor(.black.opacity(0.85))
                         .lineLimit(1)
                         .truncationMode(.tail)
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 9, weight: .semibold))
+                        .font(.system(size: 10, weight: .semibold))
                         .foregroundColor(.gray)
                 }
-                .padding(.horizontal, 9)
-                .padding(.vertical, 7)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 10)
                 .background(Color.black.opacity(0.06))
                 .clipShape(Capsule())
-                .frame(maxWidth: 96)
+                .frame(maxWidth: 110)
                 .fixedSize(horizontal: true, vertical: true)
             }
         }
@@ -568,7 +598,7 @@ public struct BrowserView: View {
                                 urlString = tab.url
                             }) {
                                 Text(tab.title.isEmpty ? (URL(string: tab.url)?.host ?? tab.url) : tab.title)
-                                    .font(.system(size: 11, weight: tab.id == activeTabId ? .bold : .medium))
+                                    .font(.system(size: 12, weight: tab.id == activeTabId ? .bold : .medium))
                                     .lineLimit(1)
                                     .frame(maxWidth: 100)
                                     .foregroundColor(tab.id == activeTabId ? .white : .black.opacity(0.75))
@@ -578,12 +608,17 @@ public struct BrowserView: View {
                                 closeTab(tab)
                             }) {
                                 Image(systemName: "xmark")
-                                    .font(.system(size: 8, weight: .bold))
+                                    .font(.system(size: 11, weight: .bold))
                                     .foregroundColor(tab.id == activeTabId ? .white.opacity(0.9) : .gray)
+                                    // v3.4 UX: the close glyph was 8pt with
+                                    // no frame at all — give it a 24pt hit
+                                    // area inside the chip.
+                                    .frame(width: 24, height: 24)
+                                    .contentShape(Rectangle())
                             }
                         }
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 5)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
                         .background(tab.id == activeTabId ? Color.blue : Color.black.opacity(0.06))
                         .clipShape(Capsule())
                         .fixedSize()
@@ -595,13 +630,14 @@ public struct BrowserView: View {
             Button(action: { captureAndSaveFullPageToPhotos() }) {
                 if isCapturingFullPage {
                     ProgressView()
-                        .scaleEffect(0.7)
-                        .frame(width: 24, height: 24)
+                        .scaleEffect(0.8)
+                        .frame(width: 34, height: 34)
                 } else {
                     Image(systemName: "camera.viewfinder")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.system(size: 16, weight: .semibold))
                         .foregroundColor(.blue)
-                        .padding(5)
+                        .frame(width: 34, height: 34)
+                        .contentShape(Rectangle())
                 }
             }
             .disabled(isCapturingFullPage)
@@ -610,9 +646,10 @@ public struct BrowserView: View {
             // Quick Bookmark Star
             Button(action: { toggleBookmarkForCurrentPage() }) {
                 Image(systemName: currentPageBookmarked ? "star.fill" : "star")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 16, weight: .semibold))
                     .foregroundColor(currentPageBookmarked ? .orange : .black.opacity(0.65))
-                    .padding(5)
+                    .frame(width: 34, height: 34)
+                    .contentShape(Rectangle())
             }
             .fixedSize()
 
@@ -622,14 +659,14 @@ public struct BrowserView: View {
             }) {
                 HStack(spacing: 3) {
                     Image(systemName: "shield.lefthalf.filled")
-                        .font(.system(size: 10, weight: .bold))
+                        .font(.system(size: 12, weight: .bold))
                     Text("#\(currentProfile.antiDetectSeedHex)")
-                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                        .font(.system(size: 11, weight: .bold, design: .monospaced))
                         .lineLimit(1)
                 }
                 .foregroundColor(.purple)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 4)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 8)
                 .background(Color.purple.opacity(0.12))
                 .clipShape(Capsule())
                 .fixedSize()
@@ -648,7 +685,7 @@ public struct BrowserView: View {
                 prompt: Text("Tìm trong trang...").foregroundColor(.gray)
             )
             .onSubmit { runFind() }
-            .font(.system(size: 13))
+            .font(.system(size: 15))
             .foregroundColor(Color(red: 0.08, green: 0.08, blue: 0.12))
             .tint(.blue)
             .autocapitalization(.none)
@@ -661,7 +698,7 @@ public struct BrowserView: View {
             }
 
             Button("Tìm") { runFind() }
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: 15, weight: .semibold))
 
             Button(action: {
                 showingFindBar = false
@@ -672,7 +709,7 @@ public struct BrowserView: View {
             }
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 6)
+        .padding(.vertical, 10)
         .background(Color(red: 0.97, green: 0.97, blue: 0.99))
     }
 
@@ -682,18 +719,18 @@ public struct BrowserView: View {
             // Back
             Button(action: { activeWebView?.goBack() }) {
                 Image(systemName: "chevron.left")
-                    .font(.system(size: 18, weight: .medium))
+                    .font(.system(size: 20, weight: .medium))
                     .foregroundColor(canGoBack ? .black.opacity(0.8) : .gray.opacity(0.35))
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: .infinity, minHeight: 44)
             }
             .disabled(!canGoBack)
 
             // Forward
             Button(action: { activeWebView?.goForward() }) {
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 18, weight: .medium))
+                    .font(.system(size: 20, weight: .medium))
                     .foregroundColor(canGoForward ? .black.opacity(0.8) : .gray.opacity(0.35))
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: .infinity, minHeight: 44)
             }
             .disabled(!canGoForward)
 
@@ -702,11 +739,11 @@ public struct BrowserView: View {
                 Image(systemName: "plus")
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundColor(.black.opacity(0.85))
-                    .frame(width: 34, height: 34)
+                    .frame(width: 38, height: 38)
                     .background(Color.black.opacity(0.08))
                     .clipShape(Circle())
             }
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, minHeight: 44)
 
             // Tab Overview [ N ] — Chrome square counter
             Button(action: { showingTabOverview = true }) {
@@ -718,7 +755,7 @@ public struct BrowserView: View {
                         .font(.system(size: 11, weight: .bold))
                         .foregroundColor(.black.opacity(0.85))
                 }
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, minHeight: 44)
             }
 
             // Chrome More Menu (...)
@@ -734,11 +771,11 @@ public struct BrowserView: View {
                             .offset(x: 5, y: -5)
                     }
                 }
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, minHeight: 44)
             }
         }
         .padding(.horizontal, 8)
-        .padding(.vertical, 8)
+        .padding(.vertical, 6)
         .background(Color.white)
         .overlay(Divider(), alignment: .top)
     }
@@ -915,7 +952,19 @@ public struct BrowserView: View {
 
             var req = URLRequest(url: url)
             req.timeoutInterval = 4
-            let dataTask = URLSession.shared.dataTask(with: req) { data, _, _ in
+            // v3.4 PRIVACY (per Antigravity review): suggestions used to
+            // go through URLSession.shared — the device's REAL IP, even
+            // for proxied profiles, leaking the typed query's traffic
+            // around the proxy. Route the request through the SAME
+            // proxy as this profile's web views (same mechanism as
+            // ProfileManager.testProxy). The ephemeral session is
+            // invalidated as soon as its task completes or is cancelled.
+            let suggestConfig = URLSessionConfiguration.ephemeral
+            suggestConfig.proxyConfigurations = ProxySupport.proxyConfigurations(from: liveProfile.proxy, type: liveProfile.proxyType)
+            suggestConfig.timeoutIntervalForRequest = 4
+            let suggestSession = URLSession(configuration: suggestConfig)
+            let dataTask = suggestSession.dataTask(with: req) { data, _, _ in
+                suggestSession.finishTasksAndInvalidate()
                 guard let data = data,
                       let root = try? JSONSerialization.jsonObject(with: data) as? [Any],
                       root.count > 1,
@@ -1162,6 +1211,23 @@ struct TabWebViewRepresentable: UIViewRepresentable {
             return nil
         }
 
+        // v3.4 (per Antigravity review): history is logged HERE — once
+        // per completed main-frame navigation, with the FINAL URL and
+        // the page's real title. It used to be logged from the url KVO
+        // observer, which recorded every intermediate redirect hop
+        // (l.facebook.com, lm.facebook.com, login redirects, ...) as
+        // its own history entry and forced a model mutation mid-load.
+        // Trade-off, accepted: SPA pushState navigations no longer
+        // create history entries (no navigation finishes for them).
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            guard let url = webView.url?.absoluteString else { return }
+            parent.manager.logHistory(
+                profileId: parent.profile.id,
+                url: url,
+                title: webView.title ?? ""
+            )
+        }
+
         func invalidateObservers() {
             observers.forEach { $0.invalidate() }
             observers = []
@@ -1189,7 +1255,13 @@ struct TabWebViewRepresentable: UIViewRepresentable {
             observers.append(
                 webView.observe(\.estimatedProgress, options: .new) { [weak self] webView, _ in
                     guard let self = self, self.parent.isActiveTab else { return }
-                    DispatchQueue.main.async { self.parent.estimatedProgress = webView.estimatedProgress }
+                    DispatchQueue.main.async {
+                        // v3.4 PERF: KVO fires many times per load; only
+                        // publish when the value visibly moved.
+                        if abs(self.parent.estimatedProgress - webView.estimatedProgress) > 0.001 {
+                            self.parent.estimatedProgress = webView.estimatedProgress
+                        }
+                    }
                 }
             )
             observers.append(
@@ -1207,7 +1279,10 @@ struct TabWebViewRepresentable: UIViewRepresentable {
                                 url: url,
                                 title: title
                             )
-                            self.parent.manager.logHistory(profileId: self.parent.profile.id, url: url, title: title)
+                            // v3.4: history is NO LONGER logged here —
+                            // this observer fires for every redirect hop.
+                            // See webView(_:didFinish:) in the
+                            // Coordinator, which logs the final URL once.
                         }
                     }
                 }
